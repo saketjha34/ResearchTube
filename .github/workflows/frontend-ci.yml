@@ -51,14 +51,41 @@ jobs:
           trap "kill $SERVER_PID || true" EXIT
 
           for i in $(seq 1 15); do
-            if curl -fsS http://127.0.0.1:4173/ | grep -q '<div id="root"></div>'; then
-              echo "Frontend preview smoke test passed."
+            STATUS=$(curl -sS -o /tmp/preview.html -w "%{http_code}" http://127.0.0.1:4173/ || true)
+            if [ "$STATUS" = "200" ] && grep -q '<div id="root"></div>' /tmp/preview.html; then
+              TITLE=$(grep -oP '(?<=<title>).*?(?=</title>)' /tmp/preview.html || echo "N/A")
+              JS_ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/preview.html | head -n1)
+              JS_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:4173${JS_ASSET}")
+              SPA_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:4173/login)
+
+              echo "=== Vite Preview Smoke Test Evidence ==="
+              echo "Main Page (/):       HTTP $STATUS"
+              echo "Page Title:          $TITLE"
+              echo "Root Mount Point:    <div id=\"root\"></div> FOUND"
+              echo "JS Bundle ($JS_ASSET): HTTP $JS_STATUS"
+              echo "SPA Route (/login):  HTTP $SPA_STATUS"
+              echo "----------------------------------------"
+              head -n 15 /tmp/preview.html
+
+              test "$JS_STATUS" = "200"
+              test "$SPA_STATUS" = "200"
+
+              {
+                echo "### Vite Preview Smoke Test"
+                echo "| Check | Result |"
+                echo "|---|---|"
+                echo "| Main Page (\`/\`) | HTTP \`$STATUS\` |"
+                echo "| Title | \`$TITLE\` |"
+                echo "| Root Mount | \`<div id=\"root\"></div>\` found |"
+                echo "| JS Bundle (\`$JS_ASSET\`) | HTTP \`$JS_STATUS\` |"
+                echo "| SPA Route (\`/login\`) | HTTP \`$SPA_STATUS\` |"
+              } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             sleep 1
           done
 
-          echo "Frontend preview smoke test failed."
+          echo "Frontend preview smoke test failed (last status: $STATUS)."
           exit 1
 
   docker-build-and-smoke-test:
@@ -77,14 +104,41 @@ jobs:
           docker run -d --name frontend-smoke -p 3000:3000 researchtube-frontend:ci
 
           for i in $(seq 1 15); do
-            if curl -fsS http://127.0.0.1:3000/ | grep -q '<div id="root"></div>'; then
-              echo "Frontend container smoke test passed."
+            STATUS=$(curl -sS -o /tmp/container.html -w "%{http_code}" http://127.0.0.1:3000/ 2>/dev/null || true)
+            if [ "$STATUS" = "200" ] && grep -q '<div id="root"></div>' /tmp/container.html; then
+              TITLE=$(grep -oP '(?<=<title>).*?(?=</title>)' /tmp/container.html || echo "N/A")
+              JS_ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/container.html | head -n1)
+              JS_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:3000${JS_ASSET}")
+              SPA_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/login)
+
+              echo "=== Docker Container Smoke Test Evidence ==="
+              echo "Main Page (/):       HTTP $STATUS"
+              echo "Page Title:          $TITLE"
+              echo "Root Mount Point:    <div id=\"root\"></div> FOUND"
+              echo "JS Bundle ($JS_ASSET): HTTP $JS_STATUS"
+              echo "SPA Route (/login):  HTTP $SPA_STATUS"
+              echo "--------------------------------------------"
+              head -n 15 /tmp/container.html
+
+              test "$JS_STATUS" = "200"
+              test "$SPA_STATUS" = "200"
+
+              {
+                echo "### Docker Container Smoke Test"
+                echo "| Check | Result |"
+                echo "|---|---|"
+                echo "| Main Page (\`/\`) | HTTP \`$STATUS\` |"
+                echo "| Title | \`$TITLE\` |"
+                echo "| Root Mount | \`<div id=\"root\"></div>\` found |"
+                echo "| JS Bundle (\`$JS_ASSET\`) | HTTP \`$JS_STATUS\` |"
+                echo "| SPA Route (\`/login\`) | HTTP \`$SPA_STATUS\` |"
+              } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             sleep 1
           done
 
-          echo "Frontend container smoke test failed."
+          echo "Frontend container smoke test failed (last status: $STATUS)."
           docker logs frontend-smoke
           exit 1
 
