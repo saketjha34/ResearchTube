@@ -135,7 +135,7 @@ function Sidebar({ collapsed, onToggle }: SidebarProps) {
       if (navigator.vibrate) {
         try {
           navigator.vibrate(50)
-        } catch (err) {}
+        } catch {}
       }
       setActiveMenuRunId(runId)
     }, 600)
