@@ -126,23 +126,36 @@ jobs:
       - name: Live Vercel deployment smoke test
         run: |
           DEPLOY_URL="${{ steps.deploy.outputs.url }}"
+          PROD_URL="https://research-tube-ai.vercel.app"
+
           for i in $(seq 1 15); do
-            STATUS=$(curl -sS -o /tmp/live.html -w "%{http_code}" "$DEPLOY_URL/" 2>/dev/null || true)
+            STATUS=$(curl -sSL -o /tmp/live.html -w "%{http_code}" "$PROD_URL/" 2>/dev/null || true)
             if [ "$STATUS" = "200" ] && grep -q '<div id="root"></div>' /tmp/live.html; then
-              SPA_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "$DEPLOY_URL/login")
+              TITLE=$(grep -oP '(?<=<title>).*?(?=</title>)' /tmp/live.html || echo "N/A")
+              JS_ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/live.html | head -n1)
+              JS_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "${PROD_URL}${JS_ASSET}")
+              SPA_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "$PROD_URL/login")
+
               echo "=== Live Vercel Smoke Test ==="
-              echo "Production URL:      $DEPLOY_URL"
+              echo "Production Alias:    $PROD_URL"
+              echo "Deployment URL:      $DEPLOY_URL"
               echo "Main Page (/):       HTTP $STATUS"
+              echo "Page Title:          $TITLE"
+              echo "JS Bundle ($JS_ASSET): HTTP $JS_STATUS"
               echo "SPA Rewrite (/login): HTTP $SPA_STATUS"
 
+              test "$JS_STATUS" = "200"
               test "$SPA_STATUS" = "200"
 
               {
                 echo "### Vercel Production Deployment"
                 echo "| Check | Result |"
                 echo "|---|---|"
+                echo "| Production URL | $PROD_URL |"
                 echo "| Deployment URL | $DEPLOY_URL |"
                 echo "| Main Page (\`/\`) | HTTP \`$STATUS\` |"
+                echo "| Title | \`$TITLE\` |"
+                echo "| JS Bundle (\`$JS_ASSET\`) | HTTP \`$JS_STATUS\` |"
                 echo "| SPA Rewrite (\`/login\`) | HTTP \`$SPA_STATUS\` |"
               } >> "$GITHUB_STEP_SUMMARY"
               exit 0
