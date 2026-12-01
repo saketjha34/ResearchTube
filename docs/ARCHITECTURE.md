@@ -234,7 +234,7 @@ sequenceDiagram
 
 ## 4. Chat Service
 
-```mermiad
+```mermaid
 sequenceDiagram
     autonumber
     actor User as Client (React + SSE)
@@ -448,9 +448,67 @@ flowchart TD
    - Both queries are strictly scoped by `research_run_id` and/or `db_video_ids` to prevent cross-run or cross-user leakage.
 3. **Reciprocal Rank Fusion (RRF, `k = 60`):**
    - Combines both ranked lists without needing raw score normalization:
-     $$\text{RRF\_score}(d) = \frac{1}{60 + \text{dense\_rank}(d)} + \frac{1}{60 + \text{bm25\_rank}(d)}$$
+
+$$\text{RRF score}(d) = \frac{1}{60 + \text{dense rank}(d)} + \frac{1}{60 + \text{bm25 rank}(d)}$$
+
 4. **Score Calibration & Zero-Regression Fallbacks:**
    - Downstream filters (e.g., `min_similarity >= 0.40` in Chat) expect a `[0.0, 1.0]` similarity score, so RRF calibrates:
      - **Hybrid / Dense hit:** `max(dense_sim, 0.70 * dense_sim + 0.30 * norm_rrf)`
      - **BM25-only hit:** `0.50 + 0.35 * (1.0 - (bm25_rank - 1) / candidate_k)`
    - If `hybrid_search` fails for any reason, `similarity_search` seamlessly falls back to pure `dense_search`.
+
+
+## 6. User Service
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Client (React SPA)
+    participant API as FastAPI (/user routes)
+    participant Auth as JWT Security Dependency
+    participant US as UserService
+    participant DB as PostgreSQL
+
+    rect rgba(255, 241, 118, 0.25)
+        Note over User, DB: 1. Aggregate User Research & Chat Analytics (GET /user/stats, 30/min)
+        User->>API: GET /user/stats (Bearer JWT)
+        API->>Auth: Validate JWT & fetch active User
+        Auth-->>API: Authenticated current_user
+        API->>US: Request user activity statistics (user_id)
+
+        US->>DB: Query research_runs (total, completed, failed, avg video_count, avg duration)
+        DB-->>US: Run metrics
+        US->>DB: Join youtube_videos & research_videos (unique videos, sum views, unique channels, top 5 channels)
+        DB-->>US: Video & channel metrics
+
+        US->>DB: Query resource_evaluations (avg relevance, edu quality, coverage, beginner-friendly count)
+        DB-->>US: Evaluation averages
+        US->>DB: Count transcript_chunks for user's runs
+        DB-->>US: Total embedded chunks
+        US->>DB: Fetch final_reports.key_topics (JSON) for completed runs
+        DB-->>US: Raw topic lists
+        US->>US: Parse JSON & count top 10 concepts
+
+        US->>DB: Query chat_sessions (total, pinned, shared, video-scoped, scope distribution)
+        DB-->>US: Session metrics
+        US->>DB: Query chat_messages (total, user vs assistant, RAG-grounded with sources)
+        DB-->>US: Message metrics
+        US->>DB: Join chat_sessions & youtube_videos (top 5 discussed videos)
+        DB-->>US: Top chat videos
+        US->>US: Compute avg messages/session & RAG grounding rate (%)
+
+        US-->>API: Return UserStatsResponse
+        API-->>User: 200 OK (Dashboard & Profile analytics)
+    end
+
+    rect rgba(255, 241, 118, 0.25)
+        Note over User, DB: 2. Permanent Account Deletion (DELETE /user/account, 3/hr)
+        User->>API: DELETE /user/account (Bearer JWT)
+        API->>Auth: Validate JWT & fetch active User
+        Auth-->>API: Authenticated current_user
+        API->>DB: Delete User row & commit transaction
+        Note right of DB: ON DELETE CASCADE wipes user_auth, oauth_accounts,<br/>refresh_tokens, password_reset_tokens, research_runs,<br/>transcript_chunks, evaluations, reports & chat_sessions
+        DB-->>API: Deleted
+        API-->>User: 204 No Content
+    end
+```

@@ -17,6 +17,10 @@ This document covers the architectural design, database schemas, agent workflows
 
 > **Quick Environment Setup:** Copy [`.env.example`](.env.example) to `.env` (`cp .env.example .env`) and follow [ENV_SETUP.md](ENV_SETUP.md) to populate required keys before starting Docker Compose or running Alembic migrations.
 
+### High-Level System Design
+
+![High-Level System Design](../docs/static/images/hld.png)
+
 ---
 
 ## System Architecture & Tech Stack
@@ -226,45 +230,60 @@ Outbound YouTube API and scraper requests are routed through a proxy-aware facto
 ## Router Registry & Middleware
 
 ### Core Middlewares
-*   **Rate Limiting:** Managed using the decoded JWT payload `user_id` when authenticated (guaranteeing fair-use across multiple browser sessions) and client IP for public endpoints.
-*   **GZip Response Compression:** Configured with `minimum_size=1000` to compress large history response buffers by ~70%.
-*   **Structured Logger Middleware:** Logs every API response with HTTP verb, URL path, response status, and processing duration in milliseconds.
+*   **Rate Limiting (`SlowAPI`):** Managed using the decoded JWT payload `user_id` when authenticated (guaranteeing fair-use across multiple browser sessions) and client IP for public endpoints.
+*   **Selective GZip Compression (`SelectiveGZipMiddleware`):** Configured with `minimum_size=1000` to compress large history response buffers by ~70%, while automatically bypassing `/stream` Server-Sent Events (SSE) endpoints.
+*   **Session Middleware (`SessionMiddleware`):** Stores short-lived signed session cookies required by Authlib for Google OAuth2 CSRF `state` validation.
+*   **Structured Logger Middleware (`structlog`):** Logs every API response with HTTP verb, URL path, response status, and processing duration in milliseconds.
 
 ### API Endpoints
 
 | Verb | Path | Protected? | Rate Limit | Purpose |
 |---|---|---|---|---|
-| **POST** | `/auth/register` | No | `5 / hour` | Account creation |
+| **GET** | `/` | No | — | API root status |
+| **GET** | `/health` | No | — | Service health check |
+| **POST** | `/auth/register` | No | `5 / hour` | Local account creation |
 | **POST** | `/auth/login` | No | `10 / minute` | JWT authentication token exchange |
-| **POST** | `/auth/refresh` | No | `30 / minute` | Rotate JWT access and sliding refresh tokens |
+| **POST** | `/auth/refresh` | No | `60 / minute` | Rotate JWT access and sliding refresh tokens (30s grace window) |
 | **POST** | `/auth/logout` | No | `20 / minute` | Revoke active refresh token |
+| **POST** | `/auth/forgot-password` | No | `5 / minute` | Send single-use password reset email via SMTP |
+| **GET** | `/auth/verify-reset-token` | No | `20 / minute` | Validate password reset token & return masked email |
+| **POST** | `/auth/reset-password` | No | `10 / minute` | Confirm identity, update password & revoke active sessions |
 | **GET** | `/auth/google` | No | `10 / minute` | Initiates Google OAuth2 redirection |
+| **GET** | `/auth/google/callback` | No | — | Handles Google OAuth2 code exchange & issues JWT pair |
 | **GET** | `/auth/me` | Yes | `60 / minute` | Retrieve profile metadata |
-| **PATCH** | `/auth/me` | Yes | `10 / minute` | Update profile details |
+| **PATCH** | `/auth/me` | Yes | `10 / minute` | Update profile details (`full_name`, `username`) |
 | **POST** | `/auth/change-password` | Yes | `5 / minute` | Update local account credentials |
-| **POST** | `/youtube/research` | Yes | `5 / minute` | Start multi-agent research execution graph |
+| **POST** | `/youtube/research` | Yes | `5 / minute` | Start 7-node LangGraph multi-agent research pipeline |
 | **GET** | `/youtube/history` | Yes | `60 / minute` | Paginated research run history list |
-| **GET** | `/youtube/history/{id}`| Yes | `60 / minute` | Fetch details of a single research run |
-| **DELETE**| `/youtube/history/{id}`| Yes | `20 / minute` | Remove a history record |
-| **PATCH** | `/youtube/history/{id}/rename`| Yes | `20 / minute` | Rename user_query details of a run |
-| **PATCH** | `/youtube/history/{id}/share`| Yes | `10 / minute` | Toggle public/private report visibility |
-| **GET** | `/youtube/shared/{id}` | No | `30 / minute` | Retrieve public shared research report |
+| **GET** | `/youtube/history/{run_id}` | Yes | `60 / minute` | Fetch details of a single research run |
+| **DELETE** | `/youtube/history/{run_id}` | Yes | `20 / minute` | Remove a history record |
+| **PATCH** | `/youtube/history/{run_id}/rename` | Yes | `20 / minute` | Rename `user_query` title of a run |
+| **PATCH** | `/youtube/history/{run_id}/share` | Yes | `10 / minute` | Toggle public/private report visibility |
+| **PATCH** | `/youtube/history/{run_id}/pin` | Yes | `20 / minute` | Toggle pinned state on a research run |
+| **PATCH** | `/youtube/history/{run_id}/archive` | Yes | `20 / minute` | Toggle archived state on a research run |
+| **GET** | `/youtube/shared/{run_id}` | No | `30 / minute` | Retrieve public shared research report |
 | **GET** | `/chat/greeting` | No | `60 / minute` | Personalized welcome greeting for chat UI |
 | **GET** | `/chat/available-videos` | Yes | `30 / minute` | List user's researched videos for chat scope picker |
 | **POST** | `/chat/sessions` | Yes | `20 / minute` | Create new conversational RAG thread |
 | **GET** | `/chat/sessions` | Yes | `60 / minute` | List user conversation threads (with scope badges) |
-| **GET** | `/chat/sessions/{id}` | Yes | `60 / minute` | Fetch session details and complete message history |
-| **PATCH** | `/chat/sessions/{id}` | Yes | `30 / minute` | Update title, pin state, or archive status |
-| **DELETE** | `/chat/sessions/{id}` | Yes | `20 / minute` | Delete conversation and cascade messages |
-| **PATCH** | `/chat/sessions/{id}/scope` | Yes | `30 / minute` | Dynamically update active video/run scope |
-| **POST** | `/chat/sessions/{id}/messages` | Yes | `15 / minute` | Send message and receive RAG grounded reply (REST) |
-| **POST** | `/chat/sessions/{id}/messages/stream` | Yes | `15 / minute` | Send message and stream reply via Server-Sent Events (SSE) |
-| **POST** | `/chat/sessions/{id}/share` | Yes | `20 / minute` | Generate public share link for chat session |
-| **DELETE** | `/chat/sessions/{id}/share` | Yes | `20 / minute` | Revoke public access token for chat session |
-| **GET** | `/chat/shared/{token}` | No | `60 / minute` | View publicly shared conversation thread |
-| **POST** | `/chat/shared/{token}/fork` | Yes | `10 / minute` | Fork public conversation into user's account |
+| **GET** | `/chat/sessions/{session_id}` | Yes | `60 / minute` | Fetch session details and complete message history |
+| **DELETE** | `/chat/sessions/{session_id}` | Yes | `20 / minute` | Delete conversation and cascade messages |
+| **PATCH** | `/chat/sessions/{session_id}/rename` | Yes | `30 / minute` | Rename a chat session |
+| **PATCH** | `/chat/sessions/{session_id}/pin` | Yes | `30 / minute` | Pin or unpin a chat session |
+| **PATCH** | `/chat/sessions/{session_id}/archive` | Yes | `30 / minute` | Archive or unarchive a chat session |
+| **PATCH** | `/chat/sessions/{session_id}/scope` | Yes | `30 / minute` | Dynamically update active `none` / `video` / `all` scope |
+| **POST** | `/chat/sessions/{session_id}/messages` | Yes | `15 / minute` | Send message and receive RAG-grounded reply (REST) |
+| **POST** | `/chat/sessions/{session_id}/messages/stream` | Yes | `15 / minute` | Send message and stream reply via Server-Sent Events (SSE) |
+| **POST** | `/chat/sessions/{session_id}/share` | Yes | `20 / minute` | Generate public share link for chat session |
+| **DELETE** | `/chat/sessions/{session_id}/share` | Yes | `20 / minute` | Revoke public access token for chat session |
+| **GET** | `/chat/share/{share_token}` | No | `60 / minute` | View publicly shared conversation thread |
+| **POST** | `/chat/share/{share_token}/fork` | Yes | `10 / minute` | Fork public conversation into user's account |
+| **POST** | `/sandbox/python/execute` | No | `30 / minute` | Execute Python code in isolated E2B micro-VM |
+| **POST** | `/sandbox/python/stream` | No | `30 / minute` | Stream Python sandbox execution via SSE |
+| **POST** | `/sandbox/cpp/execute` | No | `30 / minute` | Compile & execute C++20 code in isolated E2B micro-VM |
+| **POST** | `/sandbox/cpp/stream` | No | `30 / minute` | Stream C++20 sandbox execution via SSE |
 | **GET** | `/user/stats` | Yes | `30 / minute` | Aggregate unified research & chat intelligence statistics |
-| **DELETE**| `/user/account` | Yes | `3 / hour` | Permanently delete user profile and all associated data |
+| **DELETE** | `/user/account` | Yes | `3 / hour` | Permanently delete user profile and all associated data |
 
 ---
 
@@ -288,11 +307,15 @@ For a full step-by-step walkthrough covering how to generate each third-party ke
 | `GOOGLE_CLIENT_SECRET` | Required | Google Cloud OAuth 2.0 Client Secret |
 | `PROD_DATABASE_URL` | Prod only | Remote PostgreSQL pooler connection URL (Supabase port 6543) |
 | `FRONTEND_URL_PROD` | Prod only | Canonical URL of deployed frontend for CORS whitelist verification |
+| `OPENAI_API_KEY` | Recommended | Primary OpenAI LLM & `text-embedding-3-small` embeddings (falls back to Gemini) |
+| `E2B_API_KEY` | Optional | E2B Cloud Micro-VM key for isolated Python & C++20 sandbox execution |
+| `FIRECRAWL_API_KEY` | Optional | Firecrawl key for deep web page scraping in Live Web Search |
+| `SMTP_USER` / `SMTP_PASSWORD` | Optional | Gmail / SMTP credentials for password reset emails |
 | `YOUTUBE_PROXY_URL` | Prod only | Residential/datacenter proxy endpoint to avoid YouTube cloud IP blocks |
 | `WEBSHARE_PROXY_USERNAME` | Optional | Webshare residential rotating proxy username |
 | `WEBSHARE_PROXY_PASSWORD` | Optional | Webshare residential rotating proxy password |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Optional | Lifetime of short-lived JWT access tokens (default: `30`) |
-| `REFRESH_TOKEN_EXPIRE_DAYS` | Optional | Sliding lifetime of refresh tokens (default: `7` to `10`) |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Optional | Lifetime of JWT access tokens in minutes (default: `1440`) |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | Optional | Sliding lifetime of refresh tokens in days (default: `7`) |
 
 ### Quick Environment Initialization
 ```bash
