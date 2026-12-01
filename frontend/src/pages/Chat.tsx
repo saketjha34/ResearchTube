@@ -421,7 +421,7 @@ export default function Chat() {
         window.history.replaceState(null, '', `/chat/${newSession.id}`)
         window.dispatchEvent(new Event('chat:updated'))
 
-      } catch (err) {
+      } catch {
 
         setError('Failed to initialize chat session. Please try again.')
 

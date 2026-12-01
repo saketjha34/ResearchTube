@@ -606,7 +606,9 @@ export function ReportView({
 }) {
   const r = 'executive_summary' in report ? report : (report as HistoryItem)
   const exec = 'executive_summary' in r ? (r as ResearchResponse['report']).executive_summary : (r as HistoryItem).executive_summary ?? ''
-  const rawResources: RecommendedResource[] = ('recommended_resources' in r ? ((r as any).recommended_resources ?? []) : [])
+  const rawResources: RecommendedResource[] = useMemo(() => {
+    return 'recommended_resources' in r ? ((r as any).recommended_resources ?? []) : []
+  }, [r])
 
   // Resolve transcript_available using videos array if available
   const videoList: { video_id: string; transcript_available?: boolean | null }[] = useMemo(() => {
@@ -936,7 +938,7 @@ function Research() {
     } catch {
       localStorage.removeItem('rt_active_research')
     }
-  }, [])
+  }, [toast])
 
   // Clear state on custom research:clear event
   useEffect(() => {
