@@ -111,19 +111,3 @@ jobs:
             echo "| Backend | Stats DB (\`/user/stats\`) | HTTP \`$STATS_STATUS\` |"
             echo "| Backend | Logout (\`/auth/logout\`) | HTTP \`$LOGOUT_STATUS\` |"
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Direct Supabase Keep-Alive Ping (Optional)
-        if: ${{ secrets.PROD_DATABASE_URL != '' }}
-        env:
-          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
-        run: |
-          pip install --quiet psycopg2-binary
-          python3 - <<'EOF'
-          import os, psycopg2
-          url = os.environ["PROD_DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
-          with psycopg2.connect(url) as conn:
-              with conn.cursor() as cur:
-                  cur.execute("SELECT 1;")
-                  print("Supabase direct SELECT 1:", cur.fetchone()[0])
-          EOF
-          echo "| Supabase | Direct \`SELECT 1\` Ping | Passed |" >> "$GITHUB_STEP_SUMMARY"
