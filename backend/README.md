@@ -8,6 +8,7 @@ This document covers the architectural design, database schemas, agent workflows
 
 * **[Environment Configuration Guide (ENV_SETUP.md)](ENV_SETUP.md)** — Step-by-step instructions for acquiring API keys (Google Gemini, YouTube Data v3, Google OAuth, OpenAI, E2B, Firecrawl, Gmail SMTP), configuring `.env` from [`.env.example`](.env.example), setting up JWT secrets, local/Supabase database URLs, and proxy credentials.
 * **[Database Migrations Guide (MIGRATIONS.md)](MIGRATIONS.md)** — Operational reference for managing Alembic migrations with asynchronous SQLAlchemy (`asyncpg`) across dual workmodes (`dev` and `prod`), including Supabase connection pooler configurations.
+* **[Backend Testing Guide (TESTING.md)](TESTING.md)** — Unit testing rules, folder conventions, component-by-component testing patterns, and commands to run `pytest` via Docker or locally.
 
 ### Project Architecture & Design Docs
 
@@ -447,13 +448,15 @@ If you prefer running the FastAPI app directly on your host machine for developm
 
 ## Testing
 
-The repository contains backend integration tests covering proxy configurations, database operations, and YouTube scraping pipelines.
+The backend includes a comprehensive unit test suite in `backend/tests/` (`238` tests) covering `agents`, `core`, `db`, `external_service`, `graph`, `llm`, `prompts`, `rag`, `routes`, `sandbox`, `services`, `tools`, and `utils`.
 
-*   **Run inside Docker:**
+For full testing rules, component patterns, and conventions, see **[TESTING.md](TESTING.md)**.
+
+*   **Run inside Docker (Recommended):**
     ```bash
-    docker compose exec api pytest app/tools/test_youtube_transcript.py
+    docker compose exec -T api pytest -W error::RuntimeWarning
     ```
-*   **Run locally:**
+*   **Run locally (from `backend/` with venv active):**
     ```bash
-    pytest app/tools/test_youtube_transcript.py
+    pytest -W error::RuntimeWarning
     ```
