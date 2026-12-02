@@ -18,14 +18,19 @@ jobs:
     steps:
       - name: Probe Frontend (Vercel)
         id: frontend
+        env:
+          FRONTEND_PROD_URL: ${{ secrets.FRONTEND_PROD_URL }}
         run: |
-          FRONTEND_URL="https://research-tube-ai.vercel.app"
+          FRONTEND_URL="${FRONTEND_PROD_URL:-https://research-tube-ai.vercel.app}"
+          FRONTEND_URL="${FRONTEND_URL%/}"
+
           ROOT_STATUS=$(curl -sSL -o /tmp/fe.html -w "%{http_code}" "$FRONTEND_URL/")
           LOGIN_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "$FRONTEND_URL/login")
           JS_ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/fe.html | head -n1)
           JS_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "${FRONTEND_URL}${JS_ASSET}")
 
           echo "=== Frontend Health ==="
+          echo "URL:                 $FRONTEND_URL"
           echo "Main Page (/):       HTTP $ROOT_STATUS"
           echo "SPA Route (/login):  HTTP $LOGIN_STATUS"
           echo "JS Bundle ($JS_ASSET): HTTP $JS_STATUS"
@@ -36,7 +41,7 @@ jobs:
           test "$JS_STATUS" = "200"
 
           {
-            echo "### Production Health Monitor"
+            echo "### Frontend Health (\`$FRONTEND_URL\`)"
             echo "| Target | Check | Result |"
             echo "|---|---|---|"
             echo "| Frontend | Main Page (\`/\`) | HTTP \`$ROOT_STATUS\` |"
@@ -104,6 +109,9 @@ jobs:
           test "$LOGOUT_STATUS" = "200"
 
           {
+            echo "### Backend, Auth & Supabase Health (\`$BACKEND_URL\`)"
+            echo "| Target | Check | Result |"
+            echo "|---|---|---|"
             echo "| Backend | Health (\`/health\`) | HTTP \`$HEALTH_STATUS\` |"
             echo "| Backend | Test Login (\`/auth/login\`) | HTTP \`$LOGIN_STATUS\` |"
             echo "| Backend | Profile (\`/auth/me\`) | HTTP \`$ME_STATUS\` |"
