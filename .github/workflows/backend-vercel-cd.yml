@@ -143,12 +143,9 @@ jobs:
           echo "Deployed to: $DEPLOY_URL"
 
       - name: Live Vercel backend smoke test
-        env:
-          BACKEND_PROD_URL: ${{ secrets.BACKEND_PROD_URL }}
         run: |
           DEPLOY_URL="${{ steps.deploy.outputs.url }}"
-          TARGET_URL="${BACKEND_PROD_URL:-$DEPLOY_URL}"
-          TARGET_URL="${TARGET_URL%/}"
+          TARGET_URL="${DEPLOY_URL%/}"
 
           for i in $(seq 1 15); do
             HEALTH_STATUS=$(curl -sSL -o /tmp/live_health.json -w "%{http_code}" "$TARGET_URL/health" 2>/dev/null || true)
@@ -157,8 +154,7 @@ jobs:
               DOCS_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "$TARGET_URL/openapi.json")
 
               echo "=== Live Vercel Backend Smoke Test ==="
-              echo "Target URL:            $TARGET_URL"
-              echo "Deployment URL:        $DEPLOY_URL"
+              echo "Deployment URL:        $TARGET_URL"
               echo "Health (/health):      HTTP $HEALTH_STATUS -> $(cat /tmp/live_health.json)"
               echo "Root (/):              HTTP $ROOT_STATUS -> $(cat /tmp/live_root.json)"
               echo "OpenAPI (/openapi.json): HTTP $DOCS_STATUS"
@@ -170,8 +166,7 @@ jobs:
                 echo "### Vercel Backend Production Deployment"
                 echo "| Check | Result |"
                 echo "|---|---|"
-                echo "| Target URL | $TARGET_URL |"
-                echo "| Deployment URL | $DEPLOY_URL |"
+                echo "| Deployment URL | $TARGET_URL |"
                 echo "| Health (\`/health\`) | HTTP \`$HEALTH_STATUS\` |"
                 echo "| Root (\`/\`) | HTTP \`$ROOT_STATUS\` |"
                 echo "| OpenAPI (\`/openapi.json\`) | HTTP \`$DOCS_STATUS\` |"

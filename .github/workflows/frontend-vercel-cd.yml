@@ -126,19 +126,18 @@ jobs:
       - name: Live Vercel deployment smoke test
         run: |
           DEPLOY_URL="${{ steps.deploy.outputs.url }}"
-          PROD_URL="https://research-tube-ai.vercel.app"
+          TARGET_URL="${DEPLOY_URL%/}"
 
           for i in $(seq 1 15); do
-            STATUS=$(curl -sSL -o /tmp/live.html -w "%{http_code}" "$PROD_URL/" 2>/dev/null || true)
+            STATUS=$(curl -sSL -o /tmp/live.html -w "%{http_code}" "$TARGET_URL/" 2>/dev/null || true)
             if [ "$STATUS" = "200" ] && grep -q '<div id="root"></div>' /tmp/live.html; then
               TITLE=$(grep -oP '(?<=<title>).*?(?=</title>)' /tmp/live.html || echo "N/A")
               JS_ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/live.html | head -n1)
-              JS_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "${PROD_URL}${JS_ASSET}")
-              SPA_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "$PROD_URL/login")
+              JS_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "${TARGET_URL}${JS_ASSET}")
+              SPA_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "$TARGET_URL/login")
 
               echo "=== Live Vercel Smoke Test ==="
-              echo "Production Alias:    $PROD_URL"
-              echo "Deployment URL:      $DEPLOY_URL"
+              echo "Deployment URL:      $TARGET_URL"
               echo "Main Page (/):       HTTP $STATUS"
               echo "Page Title:          $TITLE"
               echo "JS Bundle ($JS_ASSET): HTTP $JS_STATUS"
@@ -151,8 +150,7 @@ jobs:
                 echo "### Vercel Production Deployment"
                 echo "| Check | Result |"
                 echo "|---|---|"
-                echo "| Production URL | $PROD_URL |"
-                echo "| Deployment URL | $DEPLOY_URL |"
+                echo "| Deployment URL | $TARGET_URL |"
                 echo "| Main Page (\`/\`) | HTTP \`$STATUS\` |"
                 echo "| Title | \`$TITLE\` |"
                 echo "| JS Bundle (\`$JS_ASSET\`) | HTTP \`$JS_STATUS\` |"
