@@ -1,0 +1,129 @@
+name: Production Health & Supabase Keep-Alive
+
+on:
+  schedule:
+    # Runs once every 24 hours at 04:00 UTC (09:30 IST)
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: prod-health-monitor
+  cancel-in-progress: true
+
+jobs:
+  monitor:
+    name: Probe Frontend, Backend, Auth & Supabase
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Probe Frontend (Vercel)
+        id: frontend
+        run: |
+          FRONTEND_URL="https://research-tube-ai.vercel.app"
+          ROOT_STATUS=$(curl -sSL -o /tmp/fe.html -w "%{http_code}" "$FRONTEND_URL/")
+          LOGIN_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "$FRONTEND_URL/login")
+          JS_ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/fe.html | head -n1)
+          JS_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" "${FRONTEND_URL}${JS_ASSET}")
+
+          echo "=== Frontend Health ==="
+          echo "Main Page (/):       HTTP $ROOT_STATUS"
+          echo "SPA Route (/login):  HTTP $LOGIN_STATUS"
+          echo "JS Bundle ($JS_ASSET): HTTP $JS_STATUS"
+
+          test "$ROOT_STATUS" = "200"
+          grep -q '<div id="root"></div>' /tmp/fe.html
+          test "$LOGIN_STATUS" = "200"
+          test "$JS_STATUS" = "200"
+
+          {
+            echo "### Production Health Monitor"
+            echo "| Target | Check | Result |"
+            echo "|---|---|---|"
+            echo "| Frontend | Main Page (\`/\`) | HTTP \`$ROOT_STATUS\` |"
+            echo "| Frontend | SPA Route (\`/login\`) | HTTP \`$LOGIN_STATUS\` |"
+            echo "| Frontend | JS Bundle (\`$JS_ASSET\`) | HTTP \`$JS_STATUS\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Probe Backend, Test Login & Authenticated DB Routes
+        env:
+          BACKEND_PROD_URL: ${{ secrets.BACKEND_PROD_URL }}
+          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+          TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+        run: |
+          BACKEND_URL="${BACKEND_PROD_URL:-https://research-tube.vercel.app}"
+          BACKEND_URL="${BACKEND_URL%/}"
+
+          # 1. Health & Root
+          HEALTH_STATUS=$(curl -sSL -o /tmp/be_health.json -w "%{http_code}" "$BACKEND_URL/health")
+          ROOT_STATUS=$(curl -sSL -o /tmp/be_root.json -w "%{http_code}" "$BACKEND_URL/")
+          echo "Backend /health: HTTP $HEALTH_STATUS -> $(cat /tmp/be_health.json)"
+          echo "Backend /:       HTTP $ROOT_STATUS -> $(cat /tmp/be_root.json)"
+          test "$HEALTH_STATUS" = "200"
+          grep -q '"healthy"' /tmp/be_health.json
+          test "$ROOT_STATUS" = "200"
+
+          # 2. Test-credential login (hits Supabase users, user_auth, refresh_tokens)
+          if [ -z "$TEST_USER_EMAIL" ] || [ -z "$TEST_USER_PASSWORD" ]; then
+            echo "::error::TEST_USER_EMAIL and TEST_USER_PASSWORD secrets must be configured."
+            exit 1
+          fi
+
+          LOGIN_STATUS=$(curl -sSL -o /tmp/login.json -w "%{http_code}" \
+            -X POST "$BACKEND_URL/auth/login" \
+            -H "Content-Type: application/x-www-form-urlencoded" \
+            --data-urlencode "username=$TEST_USER_EMAIL" \
+            --data-urlencode "password=$TEST_USER_PASSWORD")
+          echo "Backend /auth/login: HTTP $LOGIN_STATUS"
+          test "$LOGIN_STATUS" = "200"
+
+          ACCESS_TOKEN=$(python3 -c "import json; print(json.load(open('/tmp/login.json'))['access_token'])")
+          REFRESH_TOKEN=$(python3 -c "import json; print(json.load(open('/tmp/login.json'))['refresh_token'])")
+
+          # 3. Authenticated endpoints (keep Supabase active & verify DB queries)
+          ME_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" "$BACKEND_URL/auth/me")
+          HISTORY_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" "$BACKEND_URL/youtube/history")
+          STATS_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" "$BACKEND_URL/user/stats")
+
+          echo "Backend /auth/me:         HTTP $ME_STATUS"
+          echo "Backend /youtube/history: HTTP $HISTORY_STATUS"
+          echo "Backend /user/stats:      HTTP $STATS_STATUS"
+
+          test "$ME_STATUS" = "200"
+          test "$HISTORY_STATUS" = "200"
+          test "$STATS_STATUS" = "200"
+
+          # 4. Clean logout (revoke test refresh token)
+          LOGOUT_STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" \
+            -X POST "$BACKEND_URL/auth/logout" \
+            -H "Content-Type: application/json" \
+            -d "{\"refresh_token\":\"$REFRESH_TOKEN\"}")
+          echo "Backend /auth/logout:     HTTP $LOGOUT_STATUS"
+          test "$LOGOUT_STATUS" = "200"
+
+          {
+            echo "| Backend | Health (\`/health\`) | HTTP \`$HEALTH_STATUS\` |"
+            echo "| Backend | Test Login (\`/auth/login\`) | HTTP \`$LOGIN_STATUS\` |"
+            echo "| Backend | Profile (\`/auth/me\`) | HTTP \`$ME_STATUS\` |"
+            echo "| Backend | History DB (\`/youtube/history\`) | HTTP \`$HISTORY_STATUS\` |"
+            echo "| Backend | Stats DB (\`/user/stats\`) | HTTP \`$STATS_STATUS\` |"
+            echo "| Backend | Logout (\`/auth/logout\`) | HTTP \`$LOGOUT_STATUS\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Direct Supabase Keep-Alive Ping (Optional)
+        if: ${{ secrets.PROD_DATABASE_URL != '' }}
+        env:
+          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: |
+          pip install --quiet psycopg2-binary
+          python3 - <<'EOF'
+          import os, psycopg2
+          url = os.environ["PROD_DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
+          with psycopg2.connect(url) as conn:
+              with conn.cursor() as cur:
+                  cur.execute("SELECT 1;")
+                  print("Supabase direct SELECT 1:", cur.fetchone()[0])
+          EOF
+          echo "| Supabase | Direct \`SELECT 1\` Ping | Passed |" >> "$GITHUB_STEP_SUMMARY"
