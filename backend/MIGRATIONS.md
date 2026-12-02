@@ -84,7 +84,26 @@ alembic -x env=dev upgrade head
 
 Always test migrations locally first before running them against production!
 
-### Step 1: Preview Migration SQL (Dry-Run / Safe Check)
+### Option A: Running via GitHub Actions (Recommended)
+
+Production migrations are automated via [`.github/workflows/db-migrations-prod.yml`](../.github/workflows/db-migrations-prod.yml), which uses **`workflow_dispatch` only** (it never runs automatically on `push` or `pull_request`).
+
+**Prerequisites:**
+- Ensure `PROD_DATABASE_URL` is configured in **GitHub → Settings → Secrets and variables → Actions**.
+
+**How to Run:**
+1. Open **GitHub → Actions → Database Migrations (Supabase Prod) → Run workflow**.
+2. Choose your inputs:
+   - **`dry_run`** *(default: `true`)* — Checks `alembic heads`, logs `alembic -x env=prod current`, and previews only the pending SQL (`<current_rev>:<target_revision> --sql`) in the job summary without modifying Supabase.
+   - **`target_revision`** *(default: `head`)* — Target Alembic revision (`head` or a specific revision hash).
+   - **`stamp_head`** *(default: `false`)* — One-time setup to stamp an existing DB as `head` without running `CREATE TABLE` SQL.
+3. Inspect the generated SQL in the workflow summary, then re-run with **`dry_run: false`** to apply the migration and verify the updated revision.
+
+---
+
+### Option B: Running Manually via CLI / Docker
+
+#### Step 1: Preview Migration SQL (Dry-Run / Safe Check)
 Before executing anything on production, generate the exact SQL that will be executed:
 
 ```powershell
@@ -95,14 +114,14 @@ alembic -x env=prod upgrade head --sql
 docker compose exec api alembic -x env=prod upgrade head --sql
 ```
 
-### Step 2: Stamping Existing Production DB (One-Time Setup)
+#### Step 2: Stamping Existing Production DB (One-Time Setup)
 If your production database **already has existing tables** and you are introducing Alembic:
 ```powershell
 # Mark the database as current without running CREATE TABLE statements:
 alembic -x env=prod stamp head
 ```
 
-### Step 3: Apply Migrations to Production
+#### Step 3: Apply Migrations to Production
 When you have new pending migrations to apply:
 ```powershell
 # From local terminal:
@@ -152,16 +171,14 @@ docker exec youtube_research_postgres psql -U postgres -d youtube_research -c "\
 ```
 
 ### Phase 5: Deploy and Apply to Production (`prod`)
-Preview the SQL for production:
+1. Push your new migration file in `alembic/versions/` to `main`.
+2. Open **GitHub → Actions → Database Migrations (Supabase Prod)** and run with **`dry_run: true`** to preview the pending SQL in the job summary.
+3. Re-run with **`dry_run: false`** to apply the migration to Supabase and verify the final revision.
+
+*(Or run manually via CLI/Docker:)*
 ```powershell
 alembic -x env=prod upgrade head --sql
-```
-Apply the migration to Supabase/Production:
-```powershell
 alembic -x env=prod upgrade head
-```
-Verify Production current revision:
-```powershell
 alembic -x env=prod current
 ```
 

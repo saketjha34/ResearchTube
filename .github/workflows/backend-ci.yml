@@ -1,0 +1,178 @@
+name: Backend CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  venv-build-and-test:
+    name: Build & Unit Tests (Python venv)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: youtube_research
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Create virtual environment and install dependencies
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify FastAPI app imports cleanly
+        run: |
+          . .venv/bin/activate
+          ENVIRONMENT=dev \
+          DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/youtube_research \
+          GEMINI_API_KEY=ci-test-gemini-key \
+          YOUTUBE_API_KEY=ci-test-youtube-key \
+          JWT_SECRET_KEY=ci-test-jwt-secret-key-at-least-32-chars \
+          GOOGLE_CLIENT_ID=ci-test-google-client-id \
+          GOOGLE_CLIENT_SECRET=ci-test-google-client-secret \
+          python -c "from app.main import app; print('Loaded:', app.title)"
+
+      - name: Run unit test suite in venv
+        run: |
+          . .venv/bin/activate
+          pytest -W error::RuntimeWarning -v
+
+      - name: Smoke test FastAPI server on localhost:8000
+        run: |
+          . .venv/bin/activate
+          ENVIRONMENT=dev \
+          DATABASE_URL=postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/youtube_research \
+          GEMINI_API_KEY=ci-test-gemini-key \
+          YOUTUBE_API_KEY=ci-test-youtube-key \
+          JWT_SECRET_KEY=ci-test-jwt-secret-key-at-least-32-chars \
+          GOOGLE_CLIENT_ID=ci-test-google-client-id \
+          GOOGLE_CLIENT_SECRET=ci-test-google-client-secret \
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/uvicorn.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+
+          for i in $(seq 1 30); do
+            STATUS=$(curl -sS -o /tmp/venv_health.json -w "%{http_code}" http://127.0.0.1:8000/health || true)
+            if [ "$STATUS" = "200" ]; then
+              ROOT_STATUS=$(curl -sS -o /tmp/venv_root.json -w "%{http_code}" http://127.0.0.1:8000/ || true)
+              DOCS_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/openapi.json || true)
+              echo "Health  (/health):      HTTP $STATUS -> $(cat /tmp/venv_health.json)"
+              echo "Root    (/):            HTTP $ROOT_STATUS -> $(cat /tmp/venv_root.json)"
+              echo "OpenAPI (/openapi.json): HTTP $DOCS_STATUS"
+              test "$ROOT_STATUS" = "200"
+              test "$DOCS_STATUS" = "200"
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "venv API smoke test failed (last status: $STATUS)."
+          cat /tmp/uvicorn.log
+          exit 1
+
+      - name: Write venv test summary
+        if: always()
+        run: |
+          {
+            echo "### Backend Python venv CI"
+            echo "- Python: \`3.11\`"
+            echo "- Command: \`pytest -W error::RuntimeWarning -v\`"
+            echo "- Status: \`${{ job.status }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  docker-build-and-test:
+    name: Docker Compose Build, Smoke Test & Unit Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Create CI .env for Docker Compose
+        run: |
+          cat << 'EOF' > .env
+          ENVIRONMENT=dev
+          DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/youtube_research
+          GEMINI_API_KEY=ci-test-gemini-key
+          YOUTUBE_API_KEY=ci-test-youtube-key
+          JWT_SECRET_KEY=ci-test-jwt-secret-key-at-least-32-chars
+          GOOGLE_CLIENT_ID=ci-test-google-client-id
+          GOOGLE_CLIENT_SECRET=ci-test-google-client-secret
+          EOF
+
+      - name: Build and start Docker Compose stack (API + pgvector)
+        run: docker compose up -d --build
+
+      - name: Smoke test Docker API on localhost:8000
+        run: |
+          for i in $(seq 1 30); do
+            STATUS=$(curl -sS -o /tmp/health.json -w "%{http_code}" http://127.0.0.1:8000/health || true)
+            if [ "$STATUS" = "200" ]; then
+              ROOT_STATUS=$(curl -sS -o /tmp/root.json -w "%{http_code}" http://127.0.0.1:8000/ || true)
+              DOCS_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/openapi.json || true)
+              echo "Health  (/health):      HTTP $STATUS -> $(cat /tmp/health.json)"
+              echo "Root    (/):            HTTP $ROOT_STATUS -> $(cat /tmp/root.json)"
+              echo "OpenAPI (/openapi.json): HTTP $DOCS_STATUS"
+              test "$ROOT_STATUS" = "200"
+              test "$DOCS_STATUS" = "200"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Docker API health check failed (last status: $STATUS)."
+          docker compose logs --tail=100 api postgres
+          exit 1
+
+      - name: Run unit test suite inside Docker container
+        run: docker compose exec -T api pytest -W error::RuntimeWarning -v
+
+      - name: Write Docker test summary
+        if: always()
+        run: |
+          {
+            echo "### Backend Docker Compose CI"
+            echo "- Stack: \`api\` + \`pgvector/pgvector:pg16\`"
+            echo "- Command: \`docker compose exec -T api pytest -W error::RuntimeWarning -v\`"
+            echo "- Status: \`${{ job.status }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v
