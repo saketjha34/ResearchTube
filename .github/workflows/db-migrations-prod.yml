@@ -13,6 +13,11 @@ on:
         type: string
         required: true
         default: head
+      stamp_head:
+        description: "One-time setup: stamp existing DB as head without running SQL (only if alembic_version is empty)"
+        type: boolean
+        required: true
+        default: false
 
 concurrency:
   group: db-migrations-prod
@@ -61,30 +66,50 @@ jobs:
           fi
 
           echo "=== Available Alembic Heads ==="
+          HEAD_REV=$(alembic heads | awk '{print $1}' | head -n1)
           alembic heads
 
           echo "=== Current Production Revision (Before) ==="
-          BEFORE_REV=$(alembic -x env=prod current)
-          echo "$BEFORE_REV"
+          BEFORE_RAW=$(alembic -x env=prod current)
+          BEFORE_REV=$(echo "$BEFORE_RAW" | awk '{print $1}' | head -n1)
+          echo "${BEFORE_RAW:-<none>}"
+
+          echo "before_rev=$BEFORE_REV" >> "$GITHUB_ENV"
+          echo "head_rev=$HEAD_REV" >> "$GITHUB_ENV"
 
           {
             echo "### Supabase Production Migration"
             echo "| Field | Value |"
             echo "|---|---|"
-            echo "| Mode | \`$( [ "${{ inputs.dry_run }}" = "true" ] && echo "DRY RUN (--sql only)" || echo "APPLY MIGRATION" )\` |"
-            echo "| Target Revision | \`${{ inputs.target_revision }}\` |"
-            echo "| Revision Before | \`${BEFORE_REV:-none}\` |"
+            echo "| Mode | \`$( [ "${{ inputs.stamp_head }}" = "true" ] && echo "STAMP HEAD" || ([ "${{ inputs.dry_run }}" = "true" ] && echo "DRY RUN (--sql only)" || echo "APPLY MIGRATION") )\` |"
+            echo "| Target Revision | \`${{ inputs.target_revision }}\` (head: \`$HEAD_REV\`) |"
+            echo "| Revision Before | \`${BEFORE_RAW:-none}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Preview migration SQL (--sql)
+      - name: Preview pending migration SQL (--sql)
+        if: ${{ inputs.stamp_head == false }}
         run: |
-          echo "=== Migration SQL Preview ==="
-          alembic -x env=prod upgrade "${{ inputs.target_revision }}" --sql | tee /tmp/migration_preview.sql
+          TARGET="${{ inputs.target_revision }}"
+          if [ -n "$before_rev" ] && { [ "$before_rev" = "$TARGET" ] || ( [ "$TARGET" = "head" ] && [ "$before_rev" = "$head_rev" ] ); }; then
+            echo "Database is already at $before_rev — 0 pending migrations."
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**Status:** Database is already up to date at \`$before_rev\`. No pending SQL." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ -n "$before_rev" ]; then
+            RANGE="${before_rev}:${TARGET}"
+          else
+            RANGE="${TARGET}"
+          fi
+
+          echo "=== Pending Migration SQL Preview ($RANGE) ==="
+          alembic -x env=prod upgrade "$RANGE" --sql | tee /tmp/migration_preview.sql
 
           {
             echo ""
             echo "<details>"
-            echo "<summary>SQL Preview (alembic -x env=prod upgrade ${{ inputs.target_revision }} --sql)</summary>"
+            echo "<summary>Pending SQL Preview (alembic -x env=prod upgrade $RANGE --sql)</summary>"
             echo ""
             echo '```sql'
             cat /tmp/migration_preview.sql
@@ -92,8 +117,17 @@ jobs:
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Stamp existing DB as head (one-time setup)
+        if: ${{ inputs.stamp_head == true }}
+        run: |
+          alembic -x env=prod stamp head
+          AFTER_REV=$(alembic -x env=prod current)
+          echo "Stamped at: $AFTER_REV"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Stamped Successfully** — Current Revision: \`${AFTER_REV:-none}\`" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Apply migration to Supabase (when dry_run is false)
-        if: ${{ inputs.dry_run == false }}
+        if: ${{ inputs.dry_run == false && inputs.stamp_head == false }}
         run: |
           echo "=== Applying Migration ==="
           alembic -x env=prod upgrade "${{ inputs.target_revision }}"
@@ -108,7 +142,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Dry-run notice
-        if: ${{ inputs.dry_run == true }}
+        if: ${{ inputs.dry_run == true && inputs.stamp_head == false }}
         run: |
           echo "Dry-run mode enabled: no changes were applied to Supabase."
           echo "" >> "$GITHUB_STEP_SUMMARY"
