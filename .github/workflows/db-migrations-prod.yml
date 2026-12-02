@@ -66,13 +66,14 @@ jobs:
           fi
 
           echo "=== Available Alembic Heads ==="
-          HEAD_REV=$(alembic heads | awk '{print $1}' | head -n1)
+          HEAD_REV=$(alembic heads | grep -E '^[0-9a-f]{8,}' | tail -n1 | awk '{print $1}')
           alembic heads
 
           echo "=== Current Production Revision (Before) ==="
-          BEFORE_RAW=$(alembic -x env=prod current)
-          BEFORE_REV=$(echo "$BEFORE_RAW" | awk '{print $1}' | head -n1)
-          echo "${BEFORE_RAW:-<none>}"
+          BEFORE_OUT=$(alembic -x env=prod current)
+          echo "$BEFORE_OUT"
+          BEFORE_RAW=$(echo "$BEFORE_OUT" | grep -E '^[0-9a-f]{8,}' | tail -n1 || true)
+          BEFORE_REV=$(echo "$BEFORE_RAW" | awk '{print $1}')
 
           echo "before_rev=$BEFORE_REV" >> "$GITHUB_ENV"
           echo "head_rev=$HEAD_REV" >> "$GITHUB_ENV"
@@ -133,8 +134,9 @@ jobs:
           alembic -x env=prod upgrade "${{ inputs.target_revision }}"
 
           echo "=== Current Production Revision (After) ==="
-          AFTER_REV=$(alembic -x env=prod current)
-          echo "$AFTER_REV"
+          AFTER_OUT=$(alembic -x env=prod current)
+          echo "$AFTER_OUT"
+          AFTER_REV=$(echo "$AFTER_OUT" | grep -E '^[0-9a-f]{8,}' | tail -n1 || true)
 
           {
             echo ""
