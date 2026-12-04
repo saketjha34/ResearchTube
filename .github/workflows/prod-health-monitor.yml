@@ -2,8 +2,8 @@ name: Production Health & Supabase Keep-Alive
 
 on:
   schedule:
-    # Runs once every 24 hours at 04:00 UTC (09:30 IST)
-    - cron: "0 4 * * *"
+    # Runs twice daily at off-peak minute (:23) — 05:23 UTC (10:53 IST) & 17:23 UTC (22:53 IST)
+    - cron: "23 5,17 * * *"
   workflow_dispatch:
 
 concurrency:

@@ -13,7 +13,7 @@ This directory contains all CI, CD, database migration, and production monitorin
 | **Frontend CI** | [`workflows/frontend-ci.yml`](workflows/frontend-ci.yml) | `pull_request` (`main`, `frontend/**`) | Runs `oxlint`, `tsc -b`, `vite build`, `vite preview` smoke test, and production Docker image build |
 | **Frontend CD (Vercel)** | [`workflows/frontend-vercel-cd.yml`](workflows/frontend-vercel-cd.yml) | `push` (`main`, `frontend/**`) | Runs lint/typecheck/build/smoke test, then deploys frontend to Vercel Production |
 | **Database Migrations (Prod)** | [`workflows/db-migrations-prod.yml`](workflows/db-migrations-prod.yml) | `workflow_dispatch` | Manual Alembic migration preview (`--sql`), `upgrade`, or one-time `stamp head` on Supabase Prod |
-| **Prod Health & Keep-Alive** | [`workflows/prod-health-monitor.yml`](workflows/prod-health-monitor.yml) | `schedule` (`0 4 * * *`), `workflow_dispatch` | Daily probe of Vercel frontend, backend API, test login, DB routes, and clean logout |
+| **Prod Health & Keep-Alive** | [`workflows/prod-health-monitor.yml`](workflows/prod-health-monitor.yml) | `schedule` (`23 5,17 * * *`), `workflow_dispatch` | Twice-daily probe of Vercel frontend, backend API, test login, DB routes, and clean logout |
 
 ---
 
@@ -42,7 +42,7 @@ Manual-only (`workflow_dispatch`) with three inputs:
 - `stamp_head` (`boolean`, default `false`): one-time `alembic stamp` for pre-existing schemas.
 
 ### `prod-health-monitor.yml` — Production Health & Supabase Keep-Alive
-Runs daily at `04:00 UTC` (`09:30 IST`):
+Runs twice daily at `05:23 UTC` (`10:53 IST`) and `17:23 UTC` (`22:53 IST`):
 - Probes frontend (`/`, `/login`, JS bundle).
 - Probes backend (`/health`, `/`), logs in with test credentials (`POST /auth/login`), exercises authenticated DB routes (`/auth/me`, `/youtube/history`, `/user/stats`), and revokes the test refresh token (`POST /auth/logout`).
 
