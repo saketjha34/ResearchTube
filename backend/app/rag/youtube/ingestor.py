@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from uuid import UUID
 
-# pyrefly: ignore [missing-import]
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,11 +21,16 @@ from app.rag.embeddings import (
     BaseEmbeddingService,
 )
 from app.schema.youtube import YouTubeVideoResult
+from app.core.observability import trace_span
 
 # Module-level embedding service (default to DualEmbeddingService: OpenAI primary, Gemini fallback)
 _default_embedding_service = DualEmbeddingService()
 
 logger = structlog.get_logger("youtube_rag_ingestor")
+
+_TRACE_PREVIEW_ITEMS = 5
+_TRACE_TEXT_PREVIEW_CHARS = 1_000
+_TRACE_VECTOR_PREVIEW_DIMENSIONS = 12
 
 
 async def ingest_youtube_transcripts(
@@ -123,7 +127,35 @@ async def ingest_youtube_transcripts(
         # ====================================================
         # EMBED (non-blocking async)
         # ====================================================
-        embeddings = await embedder.embed_documents_async(chunks)
+        with trace_span(
+            "rag.transcript_embedding_batch",
+            run_type="embedding",
+            inputs={
+                "chunks_preview": [
+                    value[:_TRACE_TEXT_PREVIEW_CHARS]
+                    for value in chunks[:_TRACE_PREVIEW_ITEMS]
+                ],
+                "chunk_count": len(chunks),
+            },
+            metadata={
+                "research_run_id": research_run_id,
+                "video_id": video.video_id,
+                "chunk_count": len(chunks),
+            },
+        ) as trace:
+            embeddings = await embedder.embed_documents_async(chunks)
+            trace.end(outputs={
+                "vector_count": len(embeddings),
+                "dimension": len(embeddings[0]) if embeddings else 0,
+                "values_preview": [
+                    [
+                        round(float(value), 6)
+                        for value in vector[:_TRACE_VECTOR_PREVIEW_DIMENSIONS]
+                    ]
+                    for vector in embeddings[:_TRACE_PREVIEW_ITEMS]
+                ],
+                "preview_item_count": min(len(embeddings), _TRACE_PREVIEW_ITEMS),
+            })
 
         # ====================================================
         # PERSIST TO DATABASE

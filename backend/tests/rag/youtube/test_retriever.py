@@ -7,7 +7,28 @@ from uuid import uuid4
 
 import pytest
 
-from app.rag.youtube.retriever import YouTubeTranscriptRetriever
+from app.rag.youtube.retriever import YouTubeTranscriptRetriever, _trace_result_preview
+
+
+def test_trace_result_preview_contains_ranked_evidence_and_bounds_text():
+    preview = _trace_result_preview([{
+        "chunk_id": "chunk-1",
+        "video_id": "video-1",
+        "chunk_index": 4,
+        "text": "x" * 1_100,
+        "similarity": 0.91,
+        "dense_rank": 1,
+        "bm25_rank": 2,
+        "bm25_score": 0.7,
+        "rrf_score": 0.03,
+    }])
+
+    assert preview[0]["chunk_id"] == "chunk-1"
+    assert preview[0]["similarity"] == 0.91
+    assert preview[0]["dense_rank"] == 1
+    assert preview[0]["bm25_rank"] == 2
+    assert len(preview[0]["text"]) == 1_000
+    assert preview[0]["text_truncated"] is True
 
 
 @pytest.mark.anyio

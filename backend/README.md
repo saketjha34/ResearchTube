@@ -9,6 +9,7 @@ This document covers the architectural design, database schemas, agent workflows
 * **[Environment Configuration Guide (ENV_SETUP.md)](ENV_SETUP.md)** — Step-by-step instructions for acquiring API keys (Google Gemini, YouTube Data v3, Google OAuth, OpenAI, E2B, Firecrawl, Gmail SMTP), configuring `.env` from [`.env.example`](.env.example), setting up JWT secrets, local/Supabase database URLs, and proxy credentials.
 * **[Database Migrations Guide (MIGRATIONS.md)](MIGRATIONS.md)** — Operational reference for managing Alembic migrations with asynchronous SQLAlchemy (`asyncpg`) across dual workmodes (`dev` and `prod`), including Supabase connection pooler configurations.
 * **[Backend Testing Guide (TESTING.md)](TESTING.md)** — Unit testing rules, folder conventions, component-by-component testing patterns, and commands to run `pytest` via Docker or locally.
+* **[LangSmith Observability Guide](langsmith_obseravlity.md)** — Optional, fail-open per-user research/chat tracing, full LangGraph execution visibility, RAG outputs, environment configuration, privacy controls, Vercel deployment refresh, filtering, and validation.
 
 ### Project Architecture & Design Docs
 
@@ -317,12 +318,55 @@ For a full step-by-step walkthrough covering how to generate each third-party ke
 | `WEBSHARE_PROXY_PASSWORD` | Optional | Webshare residential rotating proxy password |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Optional | Lifetime of JWT access tokens in minutes (default: `1440`) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | Optional | Sliding lifetime of refresh tokens in days (default: `7`) |
+| `LANGSMITH_TRACING` | Optional | Explicit LangSmith opt-in; defaults to `false` and remains fail-open |
+| `LANGSMITH_API_KEY` | Only when tracing | Tracing-only key stored as a local/Vercel secret; omit when disabled |
+| `LANGSMITH_PROJECT` | Optional | Environment-specific project such as `researchtube-local` or `researchtube-production` |
+| `LANGSMITH_AGENT_ENVIRONMENT` | Optional | Trace environment label: `local`, `staging`, or `production` |
+| `LANGSMITH_ENDPOINT` | Optional | Regional ingestion endpoint; this deployment uses `https://apac.api.smith.langchain.com` |
+| `LANGSMITH_TRACING_SAMPLING_RATE` | Optional | Export fraction from `0.0` through `1.0`; defaults to `1.0` |
 
 ### Quick Environment Initialization
 ```bash
 cp .env.example .env
 # Populate GEMINI_API_KEY, YOUTUBE_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and JWT_SECRET_KEY
 ```
+
+### Optional LangSmith tracing
+
+LangSmith is not required for any application feature. With
+`LANGSMITH_TRACING=false` or a missing/blank `LANGSMITH_API_KEY`, the backend
+creates no LangSmith client or callbacks and makes no LangSmith requests. Enabled
+tracing is also fail-open: initialization, callback, span, export, and flush
+failures produce warnings without failing research or chat.
+
+Local APAC setup:
+
+```env
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=lsv2_your_tracing_only_key
+LANGSMITH_PROJECT=researchtube-local
+LANGSMITH_AGENT_ENVIRONMENT=local
+LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com
+LANGSMITH_TRACING_SAMPLING_RATE=1.0
+```
+
+Docker loads `.env` when it creates the container. Recreate—not merely restart—the
+API after changing tracing variables:
+
+```bash
+docker compose up -d --force-recreate api
+```
+
+For Vercel Production, configure the same variables in the **backend** project,
+change the project/environment values to `researchtube-production` and
+`production`, and redeploy. The backend CD workflow pulls Production values with
+`vercel pull`; no LangSmith GitHub Actions secret is needed. Vercel variable
+changes do not affect an already-created deployment, and refreshing the browser
+does not reload them.
+
+See **[LangSmith Observability](langsmith_obseravlity.md)** and the detailed
+**[environment guide](ENV_SETUP.md#optional-langsmith-observability)** for key
+types, regions, filtering, key rotation, verification, and troubleshooting.
 
 ---
 

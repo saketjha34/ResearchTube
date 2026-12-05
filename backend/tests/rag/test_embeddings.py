@@ -11,7 +11,23 @@ from app.rag.embeddings import (
     DualEmbeddingService,
     GeminiEmbeddingService,
     OpenAIEmbeddingService,
+    _embedding_input_preview,
+    _embedding_output_preview,
 )
+
+
+def test_embedding_trace_previews_include_text_and_numeric_values():
+    inputs = _embedding_input_preview(["first chunk", "second chunk"])
+    outputs = _embedding_output_preview(
+        [[0.123456789] * 768, [0.2] * 768], "embed_documents"
+    )
+
+    assert inputs["texts_preview"] == ["first chunk", "second chunk"]
+    assert outputs["item_count"] == 2
+    assert outputs["dimension"] == 768
+    assert len(outputs["values_preview"]) == 2
+    assert len(outputs["values_preview"][0]) == 12
+    assert outputs["values_preview"][0][0] == 0.123457
 
 
 def test_gemini_embedding_validates_empty_and_dimension():

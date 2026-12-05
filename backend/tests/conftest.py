@@ -24,9 +24,15 @@ _TEST_ENV_DEFAULTS = {
     "JWT_SECRET_KEY": "test-jwt-secret-key-at-least-32-chars",
     "GOOGLE_CLIENT_ID": "test-google-client-id",
     "GOOGLE_CLIENT_SECRET": "test-google-client-secret",
+    "LANGSMITH_TRACING": "false",
 }
 for _key, _val in _TEST_ENV_DEFAULTS.items():
     os.environ.setdefault(_key, _val)
+
+# Unit tests must never inherit live LangSmith tracing from backend/.env or the
+# Docker Compose env_file. Besides preventing external network calls, this keeps
+# mocked LangChain runnables independent of production callback configuration.
+os.environ["LANGSMITH_TRACING"] = "false"
 
 
 @pytest.fixture
