@@ -20,6 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from langchain_core.messages import HumanMessage, ToolMessage
 from typing import Any
 from app.core.config import settings
+from app.core.observability import (
+    build_runnable_config,
+    build_trace_metadata,
+    trace_span,
+    tracing_enabled,
+)
 from app.db.models.chat import ChatMessage, MessageRole
 from app.llm.dual import DualLLM
 from app.prompts.chat import chat_rag_template
@@ -48,6 +54,29 @@ from app.services.chat.chat_utils import (
 )
 
 _logger = structlog.get_logger()
+
+
+async def _run_traced_operation(
+    name: str,
+    operation: Any,
+    *args: Any,
+    run_type: str = "tool",
+    **kwargs: Any,
+) -> Any:
+    with trace_span(
+        name,
+        run_type=run_type,
+        inputs={"args": args, "kwargs": kwargs},
+        metadata={"operation": name},
+    ) as trace:
+        try:
+            result = await operation(*args, **kwargs)
+        except Exception as exc:
+            trace.add_metadata(outcome="error", error_type=type(exc).__name__)
+            raise
+        trace.add_metadata(outcome="success")
+        trace.end(outputs={"result_type": type(result).__name__, "output": result})
+        return result
 
 
 def _normalize_content(content: Any) -> str:
@@ -104,6 +133,57 @@ class MessagingService:
         user_id: UUID,
         session_id: UUID,
         payload: SendMessageRequest,
+        username: str | None = None,
+    ) -> SendMessageResponse:
+        metadata = build_trace_metadata(
+            user_id=user_id,
+            username=username,
+            pipeline="chat",
+            session_id=str(session_id),
+            streaming=False,
+            requested_scope=payload.scope_mode,
+            requested_video_id=payload.video_id,
+            web_search=bool(payload.web_search),
+        )
+        with trace_span(
+            "chat.turn",
+            inputs={"message": payload.message},
+            metadata=metadata,
+            tags=["pipeline:chat", "mode:non_streaming"],
+        ) as trace:
+            trace_config = build_runnable_config(
+                run_name="chat.generation",
+                metadata=metadata,
+                tags=["pipeline:chat", "mode:non_streaming"],
+            ) if tracing_enabled() else None
+            try:
+                response = await self._send_message_impl(
+                    session, user_id, session_id, payload, trace_config=trace_config
+                )
+            except Exception as exc:
+                trace.add_metadata(outcome="error", error_type=type(exc).__name__)
+                raise
+            trace.add_metadata(
+                outcome="success",
+                user_message_id=response.user_message.id,
+                assistant_message_id=response.assistant_message.id,
+            )
+            trace.end(outputs={
+                "assistant_message_id": response.assistant_message.id,
+                "output": response.assistant_message.content,
+                "response_length": len(response.assistant_message.content),
+                "sources_count": len(response.assistant_message.sources or []),
+                "sources": response.assistant_message.sources or [],
+            })
+            return response
+
+    async def _send_message_impl(
+        self,
+        session: AsyncSession,
+        user_id: UUID,
+        session_id: UUID,
+        payload: SendMessageRequest,
+        trace_config: Any = None,
     ) -> SendMessageResponse:
         """
         Handle a full user → assistant turn (non-streaming):
@@ -229,7 +309,9 @@ class MessagingService:
 
         if should_search_web:
             _logger.info("chat.web_search_triggered", session_id=str(session_id), compulsory=bool(payload.web_search))
-            web_search_text, web_sources, engine = await execute_web_search(payload.message, limit=5)
+            web_search_text, web_sources, engine = await _run_traced_operation(
+                "chat.web_search", execute_web_search, payload.message, limit=5
+            )
             for ws in web_sources:
                 retrieved_sources.append({
                     "chunk_id": f"web_{ws['index']}",
@@ -257,7 +339,9 @@ class MessagingService:
 
         # ── 5. Invoke LLM with Autonomous Tool Execution Loop ───────
         messages = [HumanMessage(content=prompt_text)]
-        ai_response = await self._tool_llm.ainvoke(messages)
+        ai_response = await self._tool_llm.ainvoke(
+            messages, **({"config": trace_config} if trace_config else {})
+        )
 
         max_tool_iterations = 3
         collected_images: list[str] = []
@@ -276,7 +360,8 @@ class MessagingService:
                     code = tool_args.get("code", "")
                     _logger.info("chat.tool_execution_start", session_id=str(session_id), tool_id=tool_id)
 
-                    tool_text, exec_res = await execute_python_code_async(
+                    tool_text, exec_res = await _run_traced_operation(
+                        "chat.python_sandbox", execute_python_code_async,
                         code=code,
                     )
 
@@ -292,7 +377,8 @@ class MessagingService:
                     stdin = tool_args.get("stdin")
                     _logger.info("chat.cpp_tool_execution_start", session_id=str(session_id), tool_id=tool_id)
 
-                    tool_text, exec_res = await execute_cpp_code_async(
+                    tool_text, exec_res = await _run_traced_operation(
+                        "chat.cpp_sandbox", execute_cpp_code_async,
                         code=code,
                         stdin=stdin,
                     )
@@ -302,7 +388,9 @@ class MessagingService:
 
                     messages.append(ToolMessage(content=tool_text, tool_call_id=tool_id))
 
-            ai_response = await self._tool_llm.ainvoke(messages)
+            ai_response = await self._tool_llm.ainvoke(
+                messages, **({"config": trace_config} if trace_config else {})
+            )
 
         assistant_text = _normalize_content(getattr(ai_response, "content", ""))
 
@@ -347,6 +435,73 @@ class MessagingService:
         session_id: UUID,
         payload: SendMessageRequest,
         request: Optional[Request] = None,
+        username: str | None = None,
+    ) -> AsyncGenerator[str, None]:
+        metadata = build_trace_metadata(
+            user_id=user_id,
+            username=username,
+            pipeline="chat",
+            session_id=str(session_id),
+            streaming=True,
+            requested_scope=payload.scope_mode,
+            requested_video_id=payload.video_id,
+            web_search=bool(payload.web_search),
+        )
+        outcome = "cancelled"
+        event_count = 0
+        with trace_span(
+            "chat.turn.stream",
+            inputs={"message": payload.message},
+            metadata=metadata,
+            tags=["pipeline:chat", "mode:streaming"],
+        ) as trace:
+            trace_config = build_runnable_config(
+                run_name="chat.generation.stream",
+                metadata=metadata,
+                tags=["pipeline:chat", "mode:streaming"],
+            ) if tracing_enabled() else None
+            delta_parts: list[str] = []
+            try:
+                async for event in self._stream_message_impl(
+                    session, user_id, session_id, payload, request=request,
+                    trace_config=trace_config,
+                ):
+                    event_count += 1
+                    if event.startswith("event: delta"):
+                        for line in event.splitlines():
+                            if line.startswith("data: "):
+                                try:
+                                    delta_parts.append(json.loads(line[6:]).get("text", ""))
+                                except Exception:
+                                    pass
+                    elif event.startswith("event: done"):
+                        outcome = "success"
+                    elif event.startswith("event: error"):
+                        outcome = "error"
+                    yield event
+            except (asyncio.CancelledError, GeneratorExit):
+                outcome = "cancelled"
+                raise
+            except Exception as exc:
+                outcome = "error"
+                trace.add_metadata(error_type=type(exc).__name__)
+                raise
+            finally:
+                trace.add_metadata(outcome=outcome)
+                trace.end(outputs={
+                    "outcome": outcome,
+                    "sse_event_count": event_count,
+                    "output": "".join(delta_parts),
+                })
+
+    async def _stream_message_impl(
+        self,
+        session: AsyncSession,
+        user_id: UUID,
+        session_id: UUID,
+        payload: SendMessageRequest,
+        request: Optional[Request] = None,
+        trace_config: Any = None,
     ) -> AsyncGenerator[str, None]:
         """
         Handle streaming user -> assistant conversation via Server-Sent Events (SSE).
@@ -501,7 +656,9 @@ class MessagingService:
                 }
                 yield f"event: status\ndata: {json.dumps(status_payload)}\n\n"
 
-                clean_sources, engine_used = await search_web_sources(payload.message, limit=5)
+                clean_sources, engine_used = await _run_traced_operation(
+                    "chat.web_search", search_web_sources, payload.message, limit=5
+                )
 
                 if request and await request.is_disconnected():
                     _logger.info("chat.stream_cancelled_after_web_search", session_id=str(session_id))
@@ -533,7 +690,9 @@ class MessagingService:
                     }
                     yield f"event: status\ndata: {json.dumps(status_payload)}\n\n"
 
-                    scraped_pages = await scrape_top_sources(clean_sources, max_pages=3)
+                    scraped_pages = await _run_traced_operation(
+                        "chat.web_scrape", scrape_top_sources, clean_sources, max_pages=3
+                    )
 
                     if request and await request.is_disconnected():
                         _logger.info("chat.stream_cancelled_after_scraping", session_id=str(session_id))
@@ -567,7 +726,9 @@ class MessagingService:
 
             try:
                 full_msg = None
-                async for chunk in self._tool_llm.astream_raw(messages):
+                async for chunk in self._tool_llm.astream_raw(
+                    messages, **({"config": trace_config} if trace_config else {})
+                ):
                     if request and await request.is_disconnected():
                         _logger.info("chat.stream_cancelled_by_client", session_id=str(session_id))
                         was_cancelled = True
@@ -610,7 +771,8 @@ class MessagingService:
                             }
                             yield f"event: status\ndata: {json.dumps(status_payload)}\n\n"
 
-                            tool_text, exec_res = await execute_python_code_async(
+                            tool_text, exec_res = await _run_traced_operation(
+                                "chat.python_sandbox", execute_python_code_async,
                                 code=code,
                             )
 
@@ -645,7 +807,8 @@ class MessagingService:
                             }
                             yield f"event: status\ndata: {json.dumps(status_payload)}\n\n"
 
-                            tool_text, exec_res = await execute_cpp_code_async(
+                            tool_text, exec_res = await _run_traced_operation(
+                                "chat.cpp_sandbox", execute_cpp_code_async,
                                 code=code,
                                 stdin=stdin,
                             )
@@ -679,7 +842,9 @@ class MessagingService:
                     token_list.clear()
                     full_msg = None
                     normal_llm = self._llm.get_llm()
-                    async for token in normal_llm.astream(messages):
+                    async for token in normal_llm.astream(
+                        messages, **({"config": trace_config} if trace_config else {})
+                    ):
                         if request and await request.is_disconnected():
                             was_cancelled = True
                             break

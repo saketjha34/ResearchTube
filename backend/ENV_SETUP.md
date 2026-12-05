@@ -22,8 +22,9 @@ Comprehensive reference guide to obtaining third-party API credentials, configur
   - [7. OpenAI API Key (Recommended Primary LLM & Embeddings)](#7-openai-api-key-recommended-primary-llm--embeddings)
   - [8. E2B Sandbox & Firecrawl API Keys (Optional Tools)](#8-e2b-sandbox--firecrawl-api-keys-optional-tools)
   - [9. Proxy Configuration (Production Only)](#9-proxy-configuration-production-only)
+- [Optional LangSmith Observability](#optional-langsmith-observability)
 - [Running Locally with Docker](#running-locally-with-docker)
-- [Production Deployment (Google Cloud Run)](#production-deployment-google-cloud-run)
+- [Production Deployment (Vercel Backend)](#production-deployment-vercel-backend)
 - [.env.example Configuration Template](#envexample-configuration-template)
 
 ---
@@ -69,6 +70,14 @@ docker compose exec api alembic -x env=dev upgrade head
 | `OPENAI_EMBEDDING_MODEL` | Optional | `text-embedding-3-small` | OpenAI embedding model name |
 | `EMBEDDING_MODEL` | Optional | `gemini-embedding-001` | Google Gemini embedding model name |
 | `EMBEDDING_DIMENSION` | Optional | `768` | Dense vector dimension stored in PostgreSQL `pgvector` |
+| `LANGSMITH_TRACING` | Optional | `false` | Explicit opt-in; when false the app creates no LangSmith client/callbacks and makes no LangSmith requests |
+| `LANGSMITH_API_KEY` | Required when tracing | None | Tracing-only key (recommended for ingestion) or workspace service key; always store as a secret |
+| `LANGSMITH_PROJECT` | Optional | `researchtube-local` | Trace project name; use a distinct value for local, staging, and production |
+| `LANGSMITH_AGENT_ID` | Optional | None | Reserved for future agent-address integration; not required by the current project-based tracer |
+| `LANGSMITH_AGENT_ENVIRONMENT` | Optional | `local` | Trace environment (`local`, `staging`, or `production`) |
+| `LANGSMITH_WORKSPACE_ID` | Conditional | None | Required when an API key can access multiple workspaces |
+| `LANGSMITH_ENDPOINT` | Optional | `https://api.smith.langchain.com` | API endpoint for the same region as the LangSmith workspace (`api`, `eu.api`, or `apac.api`) |
+| `LANGSMITH_TRACING_SAMPLING_RATE` | Optional | `1.0` | Fraction of traces exported; production policy is 100% |
 | `JWT_ALGORITHM` | Optional | `HS256` | Token signature cryptographic algorithm |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Optional | `1440` | JWT Access Token expiration duration in minutes (24 hours) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | Optional | `7` | Sliding Refresh Token expiration window in days |
@@ -278,6 +287,185 @@ YOUTUBE_PROXY_URL=http://scraperapi:YOUR_API_KEY@proxy-server.scraperapi.com:800
 
 ---
 
+## Optional LangSmith Observability
+
+LangSmith is an additional observability feature, not an application dependency.
+Research, chat, RAG, agents, embeddings, authentication, and database operations
+continue normally when tracing is disabled or when LangSmith is unavailable.
+
+### Disable tracing (default and safest fallback)
+
+Tracing requires both an explicit opt-in and a non-empty key. This configuration
+works in local, CI, staging, and production:
+
+```env
+LANGSMITH_TRACING=false
+LANGSMITH_API_KEY=
+```
+
+When disabled, the backend performs no LangSmith import, creates no LangSmith
+client or callbacks, and sends no LangSmith network requests. You may omit every
+other `LANGSMITH_*` variable. If tracing is enabled but its client, callback,
+span, export, or flush operation fails, the AI workflow continues and only a
+structured warning is logged.
+
+### Create the appropriate API key
+
+In the LangSmith workspace, open **Settings → API Keys → API Key**:
+
+- Use a **Tracing Only** key for normal backend trace ingestion. It is write-only
+  and has the smallest useful permission scope.
+- Use a workspace **Service Key** only when backend automation must also call
+  management, query, evaluation, or feedback APIs.
+- Do not deploy a personal access token to production.
+
+Copy the key when it is created; LangSmith does not display it again. Store it in
+`.env` only for local development and in Vercel's encrypted environment settings
+for production. Never commit it.
+
+### Choose the matching region
+
+The UI hostname, API endpoint, API key, and workspace must belong to the same
+region. Traces do not move between regional organizations.
+
+| Workspace UI | `LANGSMITH_ENDPOINT` |
+|---|---|
+| `https://smith.langchain.com` | `https://api.smith.langchain.com` |
+| `https://eu.smith.langchain.com` | `https://eu.api.smith.langchain.com` |
+| `https://apac.smith.langchain.com` | `https://apac.api.smith.langchain.com` |
+
+This project currently uses the APAC workspace, so local and production should
+normally use `https://apac.api.smith.langchain.com`.
+
+### Enable tracing locally
+
+Add this to `backend/.env`:
+
+```env
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=lsv2_your_tracing_only_key
+LANGSMITH_PROJECT=researchtube-local
+LANGSMITH_AGENT_ID=
+LANGSMITH_AGENT_ENVIRONMENT=local
+LANGSMITH_WORKSPACE_ID=
+LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com
+LANGSMITH_TRACING_SAMPLING_RATE=1.0
+```
+
+`LANGSMITH_WORKSPACE_ID` is normally unnecessary for a tracing-only key tied to
+one workspace. Set it only when an organization-scoped key requires an explicit
+workspace. `LANGSMITH_AGENT_ID` is not used by the current project-based tracing
+implementation and may remain empty.
+
+Docker reads `env_file` values when it creates the API container. A simple
+`docker compose restart api` does **not** reload changed environment variables.
+Recreate the API container after every `.env` change:
+
+```bash
+cd backend
+docker compose up -d --force-recreate api
+docker compose logs --since=2m api
+```
+
+Verify the effective configuration without printing the secret:
+
+```bash
+docker compose exec -T api python -c "from app.core.config import settings; print({'enabled': settings.LANGSMITH_TRACING, 'has_key': bool(settings.LANGSMITH_API_KEY), 'project': settings.LANGSMITH_PROJECT, 'environment': settings.LANGSMITH_AGENT_ENVIRONMENT, 'endpoint': settings.LANGSMITH_ENDPOINT})"
+```
+
+Generate a **new** research run or chat response. Historical executions cannot be
+backfilled as traces. Open the APAC LangSmith UI, select `researchtube-local`,
+then select **Tracing → Traces** and open the root run.
+
+### Enable tracing on Vercel production
+
+Open the backend Vercel project and go to **Settings → Environment Variables**.
+Add the following values to the **Production** environment:
+
+```env
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=lsv2_your_production_tracing_key
+LANGSMITH_PROJECT=researchtube-production
+LANGSMITH_AGENT_ENVIRONMENT=production
+LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com
+LANGSMITH_TRACING_SAMPLING_RATE=1.0
+```
+
+Mark `LANGSMITH_API_KEY` as sensitive. The backend Vercel CD workflow runs
+`vercel pull --environment=production`, so LangSmith variables belong in Vercel
+and do not need to be duplicated in GitHub Actions secrets.
+
+Vercel environment changes apply only to new deployments. After adding, changing,
+rotating, or disabling LangSmith variables, redeploy the backend from Vercel or
+push a backend commit that triggers `backend-vercel-cd.yml`. Merely refreshing
+the browser does not reload server environment variables.
+
+To disable production tracing later, change:
+
+```env
+LANGSMITH_TRACING=false
+```
+
+Then redeploy. The application will continue without LangSmith even if the key is
+still present, although removing unused secrets is recommended.
+
+### What is traced
+
+- `youtube_research.pipeline`: full seven-node YouTube LangGraph execution.
+- `chat.turn` and `chat.turn.stream`: non-streaming and streaming chat turns.
+- LLM provider attempts, model/fallback metadata, latency, tokens, and costs.
+- Transcript ingestion, embedding providers, query embeddings, BM25, pgvector
+  dense search, hybrid RRF results, web search, and sandbox operations.
+- Root metadata including `user_id`, optional `username`, `session_id`,
+  `research_run_id`, pipeline, scope, and environment.
+
+Trace payloads redact credentials, bearer/JWT tokens, email addresses, database
+and proxy URLs, full embedding vectors, and base64 data. RAG transcript text and
+embedding values use bounded previews rather than unbounded payloads.
+
+### Useful LangSmith filters
+
+Stay on the **Traces** tab to measure complete root workflows. Use **Runs** only
+when inspecting individual graph nodes or child spans.
+
+```text
+metadata.user_id:"DATABASE-USER-UUID"
+metadata.username:"langsmith_test"
+metadata.pipeline:"youtube_research"
+metadata.pipeline:"chat"
+metadata.environment:"production"
+```
+
+Combine these with the UI's `error` status filter. Prefer `user_id` because it is
+stable; usernames can change, and email-shaped values are redacted.
+
+### Key rotation and refresh procedure
+
+1. Create a new tracing-only key in the same regional workspace.
+2. Replace `LANGSMITH_API_KEY` in local `.env` or Vercel Production variables.
+3. Recreate the Docker API container or redeploy Vercel.
+4. Generate one new test trace and verify it in the expected project.
+5. Revoke the previous key only after the new trace arrives successfully.
+
+### Troubleshooting
+
+- `403 Forbidden`: the key, endpoint, organization, or workspace does not match.
+  Confirm APAC uses `https://apac.api.smith.langchain.com` and view traces at
+  `https://apac.smith.langchain.com`.
+- No project is visible: projects appear after their first successfully ingested
+  trace. Generate a new AI request and wait briefly.
+- No user-filtered traces: open a root trace and confirm `Attributes → Metadata`
+  contains `user_id`; expand the time range and use the real database UUID.
+- Old environment values: recreate Docker with `--force-recreate` or redeploy
+  Vercel. Restarting or browser refresh alone is insufficient.
+- Multipart-ingest warnings: check endpoint/key configuration. These warnings are
+  fail-open and do not invalidate the AI response.
+
+For the full trace hierarchy, privacy policy, and validation matrix, see
+**[LangSmith Observability](langsmith_obseravlity.md)**.
+
+---
+
 ## Running Locally with Docker
 
 ```bash
@@ -296,9 +484,12 @@ docker compose down
 
 ---
 
-## Production Deployment (Google Cloud Run)
+## Production Deployment (Vercel Backend)
 
-Set these variables under **Edit & Deploy → Variables & Secrets**, and run `alembic -x env=prod upgrade head` before routing traffic:
+Set these variables in the backend Vercel project under **Settings → Environment
+Variables → Production**, and run `alembic -x env=prod upgrade head` before routing
+traffic. After changing any variable, redeploy the backend because existing Vercel
+deployments do not refresh environment variables in place:
 
 | Variable | Value |
 |---|---|
@@ -311,6 +502,12 @@ Set these variables under **Edit & Deploy → Variables & Secrets**, and run `al
 | `JWT_SECRET_KEY` | Your 64-character random hex key |
 | `FRONTEND_URL_PROD` | Your production frontend URL (e.g. `https://researchtube.vercel.app`) |
 | `YOUTUBE_PROXY_URL` / `WEBSHARE_PROXY_*` | Your residential or ScraperAPI proxy credentials |
+| `LANGSMITH_TRACING` | Optional: `true` to opt in, otherwise `false` |
+| `LANGSMITH_API_KEY` | Optional sensitive tracing-only key |
+| `LANGSMITH_PROJECT` | `researchtube-production` when enabled |
+| `LANGSMITH_AGENT_ENVIRONMENT` | `production` when enabled |
+| `LANGSMITH_ENDPOINT` | `https://apac.api.smith.langchain.com` for this APAC workspace |
+| `LANGSMITH_TRACING_SAMPLING_RATE` | `1.0` for complete tracing |
 
 ---
 
@@ -352,7 +549,19 @@ EMBEDDING_MODEL=gemini-embedding-001
 EMBEDDING_DIMENSION=768
 
 # ============================================================
-# 4. JWT AUTHENTICATION (Compulsory)
+# 4. LANGSMITH OBSERVABILITY
+# ============================================================
+LANGSMITH_TRACING=false
+LANGSMITH_API_KEY=
+LANGSMITH_PROJECT=researchtube-local
+LANGSMITH_AGENT_ID=
+LANGSMITH_AGENT_ENVIRONMENT=local
+LANGSMITH_WORKSPACE_ID=
+LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com
+LANGSMITH_TRACING_SAMPLING_RATE=1.0
+
+# ============================================================
+# 5. JWT AUTHENTICATION (Compulsory)
 # ============================================================
 # Generate with: python -c "import secrets; print(secrets.token_hex(32))"
 JWT_SECRET_KEY=replace_with_a_random_64_character_hex_secret

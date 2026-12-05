@@ -205,8 +205,11 @@ class ChatService:
         user_id: UUID,
         session_id: UUID,
         payload: SendMessageRequest,
+        username: str | None = None,
     ) -> SendMessageResponse:
-        return await self.messaging.send_message(session, user_id, session_id, payload)
+        return await self.messaging.send_message(
+            session, user_id, session_id, payload, username=username
+        )
 
     async def stream_message(
         self,
@@ -215,9 +218,10 @@ class ChatService:
         session_id: UUID,
         payload: SendMessageRequest,
         request: Optional[Request] = None,
+        username: str | None = None,
     ) -> AsyncGenerator[str, None]:
         async for chunk in self.messaging.stream_message(
-            session, user_id, session_id, payload, request=request
+            session, user_id, session_id, payload, request=request, username=username
         ):
             yield chunk
 

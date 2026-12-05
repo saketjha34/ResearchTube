@@ -63,6 +63,7 @@ jobs:
           JWT_SECRET_KEY=ci-test-jwt-secret-key-at-least-32-chars \
           GOOGLE_CLIENT_ID=ci-test-google-client-id \
           GOOGLE_CLIENT_SECRET=ci-test-google-client-secret \
+          LANGSMITH_TRACING=false \
           python -c "from app.main import app; print('Loaded:', app.title)"
 
       - name: Run unit test suite in venv
@@ -80,6 +81,7 @@ jobs:
           JWT_SECRET_KEY=ci-test-jwt-secret-key-at-least-32-chars \
           GOOGLE_CLIENT_ID=ci-test-google-client-id \
           GOOGLE_CLIENT_SECRET=ci-test-google-client-secret \
+          LANGSMITH_TRACING=false \
           uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/uvicorn.log 2>&1 &
           SERVER_PID=$!
           trap "kill $SERVER_PID || true" EXIT
@@ -134,6 +136,7 @@ jobs:
           JWT_SECRET_KEY=ci-test-jwt-secret-key-at-least-32-chars
           GOOGLE_CLIENT_ID=ci-test-google-client-id
           GOOGLE_CLIENT_SECRET=ci-test-google-client-secret
+          LANGSMITH_TRACING=false
           EOF
 
       - name: Build and start Docker Compose stack (API + pgvector)

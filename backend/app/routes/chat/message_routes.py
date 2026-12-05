@@ -55,6 +55,7 @@ async def send_message(
     return await chat_service.send_message(
         session=session,
         user_id=current_user.id,
+        username=getattr(current_user, "username", None),
         session_id=session_id,
         payload=payload,
     )
@@ -90,6 +91,7 @@ async def stream_message(
         chat_service.stream_message(
             session=session,
             user_id=current_user.id,
+            username=getattr(current_user, "username", None),
             session_id=session_id,
             payload=payload,
             request=request,

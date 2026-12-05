@@ -21,10 +21,46 @@ from pydantic import BaseModel
 from app.core.config import settings
 from app.llm.gemini import GeminiLLM
 from app.llm.openai import OpenAILLM
+from app.core.observability import trace_span
 
 logger = structlog.get_logger("dual_llm")
 
 T = TypeVar("T", bound=BaseModel)
+
+
+def _traced_provider_invoke(
+    runnable: Any,
+    input_prompt: Any,
+    kwargs: dict[str, Any],
+    *,
+    provider: str,
+    model: str,
+    operation: str,
+    is_fallback: bool,
+    schema: str | None = None,
+) -> Any:
+    metadata = {
+        "provider": provider,
+        "model": model,
+        "operation": operation,
+        "is_fallback": is_fallback,
+        "schema": schema,
+    }
+    with trace_span(
+        "llm.provider_attempt",
+        run_type="llm",
+        inputs={"input_type": type(input_prompt).__name__, "input": input_prompt},
+        metadata=metadata,
+        tags=[f"provider:{provider}", f"operation:{operation}"],
+    ) as trace:
+        try:
+            result = runnable.invoke(input_prompt, **kwargs)
+        except Exception as exc:
+            trace.add_metadata(outcome="error", error_type=type(exc).__name__)
+            raise
+        trace.add_metadata(outcome="success")
+        trace.end(outputs={"result_type": type(result).__name__, "output": result})
+        return result
 
 
 class DualStructuredOutput:
@@ -66,7 +102,12 @@ class DualStructuredOutput:
             )
             print(f"[LLM] Attempting structured output with OpenAI ({self.openai_model}) [schema: {self.schema.__name__}]...")
             try:
-                result = self._openai_runnable.invoke(input_prompt, **kwargs)
+                result = _traced_provider_invoke(
+                    self._openai_runnable, input_prompt, kwargs,
+                    provider="openai", model=self.openai_model,
+                    operation="structured", is_fallback=False,
+                    schema=self.schema.__name__,
+                )
                 elapsed = time.perf_counter() - start_time
                 logger.info(
                     "llm.structured.success",
@@ -101,7 +142,12 @@ class DualStructuredOutput:
         )
         print(f"[LLM] [Fallback] Attempting structured output with Gemini ({self.gemini_model}) [schema: {self.schema.__name__}]...")
         try:
-            result = self._gemini_runnable.invoke(input_prompt, **kwargs)
+            result = _traced_provider_invoke(
+                self._gemini_runnable, input_prompt, kwargs,
+                provider="gemini", model=self.gemini_model,
+                operation="structured", is_fallback=self._openai_runnable is not None,
+                schema=self.schema.__name__,
+            )
             elapsed = time.perf_counter() - start_time
             logger.info(
                 "llm.structured.success",
@@ -162,7 +208,11 @@ class DualLLMRunnable:
             )
             print(f"[LLM] Attempting invocation with OpenAI ({self.openai_model})...")
             try:
-                result = self._openai_chat.invoke(input_prompt, **kwargs)
+                result = _traced_provider_invoke(
+                    self._openai_chat, input_prompt, kwargs,
+                    provider="openai", model=self.openai_model,
+                    operation="chat", is_fallback=False,
+                )
                 elapsed = time.perf_counter() - start_time
                 logger.info(
                     "llm.chat.success",
@@ -195,7 +245,11 @@ class DualLLMRunnable:
         )
         print(f"[LLM] [Fallback] Attempting invocation with Gemini ({self.gemini_model})...")
         try:
-            result = self._gemini_chat.invoke(input_prompt, **kwargs)
+            result = _traced_provider_invoke(
+                self._gemini_chat, input_prompt, kwargs,
+                provider="gemini", model=self.gemini_model,
+                operation="chat", is_fallback=self._openai_chat is not None,
+            )
             elapsed = time.perf_counter() - start_time
             logger.info(
                 "llm.chat.success",
@@ -217,6 +271,46 @@ class DualLLMRunnable:
     async def ainvoke(self, input_prompt: Any, **kwargs: Any) -> Any:
         return await asyncio.to_thread(self.invoke, input_prompt, **kwargs)
 
+    async def _stream_provider(
+        self,
+        chat: Any,
+        input_prompt: Any,
+        kwargs: dict[str, Any],
+        *,
+        provider: str,
+        model: str,
+        raw: bool,
+        is_fallback: bool,
+    ) -> AsyncGenerator[Any, None]:
+        operation = "stream_raw" if raw else "stream"
+        chunk_count = 0
+        text_parts: list[str] = []
+        with trace_span(
+            "llm.provider_attempt",
+            run_type="llm",
+            inputs={"input_type": type(input_prompt).__name__, "input": input_prompt},
+            metadata={
+                "provider": provider,
+                "model": model,
+                "operation": operation,
+                "is_fallback": is_fallback,
+            },
+            tags=[f"provider:{provider}", f"operation:{operation}"],
+        ) as trace:
+            try:
+                async for chunk in chat.astream(input_prompt, **kwargs):
+                    chunk_count += 1
+                    if isinstance(chunk, str):
+                        text_parts.append(chunk)
+                    elif hasattr(chunk, "content") and isinstance(chunk.content, str):
+                        text_parts.append(chunk.content)
+                    yield chunk
+            except Exception as exc:
+                trace.add_metadata(outcome="error", error_type=type(exc).__name__)
+                raise
+            trace.add_metadata(outcome="success")
+            trace.end(outputs={"chunk_count": chunk_count, "output": "".join(text_parts)})
+
     async def astream(self, input_prompt: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
         """
         Stream output tokens asynchronously.
@@ -232,7 +326,11 @@ class DualLLMRunnable:
                 model=self.openai_model,
             )
             try:
-                async for chunk in self._openai_chat.astream(input_prompt, **kwargs):
+                async for chunk in self._stream_provider(
+                    self._openai_chat, input_prompt, kwargs,
+                    provider="openai", model=self.openai_model,
+                    raw=False, is_fallback=False,
+                ):
                     started = True
                     text = chunk.content if hasattr(chunk, "content") else str(chunk)
                     if isinstance(text, list):
@@ -280,7 +378,11 @@ class DualLLMRunnable:
             is_fallback=True,
         )
         try:
-            async for chunk in self._gemini_chat.astream(input_prompt, **kwargs):
+            async for chunk in self._stream_provider(
+                self._gemini_chat, input_prompt, kwargs,
+                provider="gemini", model=self.gemini_model,
+                raw=False, is_fallback=self._openai_chat is not None,
+            ):
                 text = chunk.content if hasattr(chunk, "content") else str(chunk)
                 if isinstance(text, list):
                     for block in text:
@@ -312,7 +414,11 @@ class DualLLMRunnable:
             started = False
             start_time = time.perf_counter()
             try:
-                async for chunk in self._openai_chat.astream(input_prompt, **kwargs):
+                async for chunk in self._stream_provider(
+                    self._openai_chat, input_prompt, kwargs,
+                    provider="openai", model=self.openai_model,
+                    raw=True, is_fallback=False,
+                ):
                     started = True
                     yield chunk
                 elapsed = time.perf_counter() - start_time
@@ -346,7 +452,11 @@ class DualLLMRunnable:
         # 2. Fallback to Gemini
         start_time = time.perf_counter()
         try:
-            async for chunk in self._gemini_chat.astream(input_prompt, **kwargs):
+            async for chunk in self._stream_provider(
+                self._gemini_chat, input_prompt, kwargs,
+                provider="gemini", model=self.gemini_model,
+                raw=True, is_fallback=self._openai_chat is not None,
+            ):
                 yield chunk
             elapsed = time.perf_counter() - start_time
             logger.info(
