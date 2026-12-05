@@ -9,7 +9,7 @@ This document covers the architectural design, database schemas, agent workflows
 * **[Environment Configuration Guide (ENV_SETUP.md)](ENV_SETUP.md)** — Step-by-step instructions for acquiring API keys (Google Gemini, YouTube Data v3, Google OAuth, OpenAI, E2B, Firecrawl, Gmail SMTP), configuring `.env` from [`.env.example`](.env.example), setting up JWT secrets, local/Supabase database URLs, and proxy credentials.
 * **[Database Migrations Guide (MIGRATIONS.md)](MIGRATIONS.md)** — Operational reference for managing Alembic migrations with asynchronous SQLAlchemy (`asyncpg`) across dual workmodes (`dev` and `prod`), including Supabase connection pooler configurations.
 * **[Backend Testing Guide (TESTING.md)](TESTING.md)** — Unit testing rules, folder conventions, component-by-component testing patterns, and commands to run `pytest` via Docker or locally.
-* **[LangSmith Observability Guide](langsmith_obseravlity.md)** — Optional, fail-open per-user research/chat tracing, full LangGraph execution visibility, RAG outputs, environment configuration, privacy controls, Vercel deployment refresh, filtering, and validation.
+* **[LangSmith Observability Guide](LANGSMITH_OBSERVABILITY.md)** — Optional, fail-open per-user research/chat tracing, full LangGraph execution visibility, RAG outputs, environment configuration, privacy controls, Vercel deployment refresh, filtering, and validation.
 
 ### Project Architecture & Design Docs
 
