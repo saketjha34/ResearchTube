@@ -1,6 +1,6 @@
 # ResearchTube Backend API Engine
 
-Welcome to the backend server engine of **ResearchTube** an automated, multi-agent research pipeline and conversational intelligence platform. The engine crawls YouTube, extracts transcripts through a resilient 3-layer proxy mesh, embeds chunks into PostgreSQL utilizing `pgvector` alongside full-text lexical indexing (`tsvector`), evaluates content via **Hybrid Search (BM25 + Dense Vectors via Reciprocal Rank Fusion)**, synthesizes publication-grade technical markdown reports, and streams real-time RAG-grounded discussions via Server-Sent Events (SSE).
+Welcome to the backend server engine of **ResearchTube** an automated, multi agent research pipeline and conversational intelligence platform. The engine crawls YouTube, extracts transcripts through a resilient 3-layer proxy mesh, embeds chunks into PostgreSQL utilizing `pgvector` alongside full-text lexical indexing (`tsvector`), evaluates content via **Hybrid Search (BM25 + Dense Vectors via Reciprocal Rank Fusion)**, synthesizes publication-grade technical markdown reports, and streams real-time RAG-grounded discussions via Server-Sent Events (SSE).
 
 This document covers the architectural design, database schemas, agent workflows, hybrid retrieval mechanics, conversational streaming engine, tool implementations, and comprehensive setup instructions.
 
