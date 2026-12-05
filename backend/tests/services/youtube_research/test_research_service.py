@@ -21,7 +21,7 @@ def _one_or_none_result(item):
 async def test_run_pipeline_success(
     mock_async_session, sample_research_result, sample_resource_analysis
 ):
-    user = SimpleNamespace(id=uuid4())
+    user = SimpleNamespace(id=uuid4(), username="langsmith_test")
     run = SimpleNamespace(id=uuid4())
     payload = ResearchAPIRequest(query="FastAPI tutorial", video_count=2)
 
@@ -57,6 +57,10 @@ async def test_run_pipeline_success(
     assert resp.report.research_question == "How to learn FastAPI?"
     mock_create_run.assert_awaited_once()
     mock_async_session.commit.assert_awaited_once()
+    graph_call = mock_graph.ainvoke.await_args
+    assert graph_call.kwargs["config"]["metadata"]["user_id"] == str(user.id)
+    assert graph_call.kwargs["config"]["metadata"]["username"] == "langsmith_test"
+    assert graph_call.kwargs["config"]["run_name"] == "youtube_research.pipeline"
 
 
 @pytest.mark.anyio

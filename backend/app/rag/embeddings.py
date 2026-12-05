@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 # pyrefly: ignore [missing-import]
 import structlog
@@ -20,8 +20,74 @@ from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_openai import OpenAIEmbeddings
 
 from app.core.config import settings
+from app.core.observability import trace_span
 
 logger = structlog.get_logger("embeddings")
+
+_TRACE_INPUT_PREVIEW_CHARS = 1_000
+_TRACE_INPUT_PREVIEW_ITEMS = 5
+_TRACE_VECTOR_PREVIEW_DIMENSIONS = 12
+
+
+def _embedding_input_preview(payload: Any) -> dict[str, Any]:
+    texts = payload if isinstance(payload, list) else [payload]
+    return {
+        "item_count": len(texts),
+        "texts_preview": [
+            str(text)[:_TRACE_INPUT_PREVIEW_CHARS]
+            for text in texts[:_TRACE_INPUT_PREVIEW_ITEMS]
+        ],
+        "preview_item_count": min(len(texts), _TRACE_INPUT_PREVIEW_ITEMS),
+    }
+
+
+def _embedding_output_preview(result: Any, method: str) -> dict[str, Any]:
+    vectors = result if method == "embed_documents" else [result]
+    return {
+        "item_count": len(vectors),
+        "dimension": len(vectors[0]) if vectors else 0,
+        "values_preview": [
+            [round(float(value), 6) for value in vector[:_TRACE_VECTOR_PREVIEW_DIMENSIONS]]
+            for vector in vectors[:_TRACE_INPUT_PREVIEW_ITEMS]
+        ],
+        "preview_item_count": min(len(vectors), _TRACE_INPUT_PREVIEW_ITEMS),
+        "preview_dimension_count": min(
+            len(vectors[0]) if vectors else 0, _TRACE_VECTOR_PREVIEW_DIMENSIONS
+        ),
+    }
+
+
+def _traced_embedding_call(
+    service: Any,
+    method: str,
+    payload: Any,
+    *,
+    provider: str,
+    model: str,
+    dimension: int,
+    is_fallback: bool,
+) -> Any:
+    with trace_span(
+        "embedding.provider_attempt",
+        run_type="embedding",
+        inputs=_embedding_input_preview(payload),
+        metadata={
+            "provider": provider,
+            "model": model,
+            "dimension": dimension,
+            "operation": method,
+            "is_fallback": is_fallback,
+        },
+        tags=[f"provider:{provider}", f"operation:{method}"],
+    ) as trace:
+        try:
+            result = getattr(service, method)(payload)
+        except Exception as exc:
+            trace.add_metadata(outcome="error", error_type=type(exc).__name__)
+            raise
+        trace.add_metadata(outcome="success")
+        trace.end(outputs=_embedding_output_preview(result, method))
+        return result
 
 
 @runtime_checkable
@@ -222,7 +288,11 @@ class DualEmbeddingService:
             logger.info("embedding.text.attempt", provider=primary_name, model=primary_model)
             print(f"[Embedding] Generating query embedding using {primary_name.title()} ({primary_model}, dim={self.dimension})...")
             try:
-                vector = primary_svc.embed_text(text)
+                vector = _traced_embedding_call(
+                    primary_svc, "embed_text", text,
+                    provider=primary_name, model=primary_model,
+                    dimension=self.dimension, is_fallback=False,
+                )
                 elapsed = time.perf_counter() - start_time
                 logger.info("embedding.text.success", provider=primary_name, latency=round(elapsed, 3))
                 print(f"[Embedding] Completed query embedding using {primary_name.title()} in {elapsed:.2f}s")
@@ -243,7 +313,11 @@ class DualEmbeddingService:
             logger.info("embedding.text.attempt", provider=fallback_name, model=fallback_model, is_fallback=True)
             print(f"[Embedding] [Fallback] Generating query embedding using {fallback_name.title()} ({fallback_model}, dim={self.dimension})...")
             try:
-                vector = fallback_svc.embed_text(text)
+                vector = _traced_embedding_call(
+                    fallback_svc, "embed_text", text,
+                    provider=fallback_name, model=fallback_model,
+                    dimension=self.dimension, is_fallback=primary_svc is not None,
+                )
                 elapsed = time.perf_counter() - start_time
                 logger.info("embedding.text.success", provider=fallback_name, latency=round(elapsed, 3), is_fallback=True)
                 print(f"[Embedding] Completed query embedding using {fallback_name.title()} fallback in {elapsed:.2f}s")
@@ -273,7 +347,11 @@ class DualEmbeddingService:
             logger.info("embedding.documents.attempt", provider=primary_name, model=primary_model, count=len(texts))
             print(f"[Embedding] Generating {len(texts)} document embeddings using {primary_name.title()} ({primary_model}, dim={self.dimension})...")
             try:
-                vectors = primary_svc.embed_documents(texts)
+                vectors = _traced_embedding_call(
+                    primary_svc, "embed_documents", texts,
+                    provider=primary_name, model=primary_model,
+                    dimension=self.dimension, is_fallback=False,
+                )
                 elapsed = time.perf_counter() - start_time
                 logger.info("embedding.documents.success", provider=primary_name, count=len(texts), latency=round(elapsed, 3))
                 print(f"[Embedding] Completed {len(texts)} document embeddings using {primary_name.title()} in {elapsed:.2f}s")
@@ -294,7 +372,11 @@ class DualEmbeddingService:
             logger.info("embedding.documents.attempt", provider=fallback_name, model=fallback_model, count=len(texts), is_fallback=True)
             print(f"[Embedding] [Fallback] Generating {len(texts)} document embeddings using {fallback_name.title()} ({fallback_model}, dim={self.dimension})...")
             try:
-                vectors = fallback_svc.embed_documents(texts)
+                vectors = _traced_embedding_call(
+                    fallback_svc, "embed_documents", texts,
+                    provider=fallback_name, model=fallback_model,
+                    dimension=self.dimension, is_fallback=primary_svc is not None,
+                )
                 elapsed = time.perf_counter() - start_time
                 logger.info("embedding.documents.success", provider=fallback_name, count=len(texts), latency=round(elapsed, 3), is_fallback=True)
                 print(f"[Embedding] Completed {len(texts)} document embeddings using {fallback_name.title()} fallback in {elapsed:.2f}s")

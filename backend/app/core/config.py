@@ -37,6 +37,19 @@ class Settings(BaseSettings):
     EMBEDDING_DIMENSION: int = 768
 
     # ========================================================
+    # LANGSMITH OBSERVABILITY
+    # ========================================================
+
+    LANGSMITH_TRACING: bool = False
+    LANGSMITH_API_KEY: str | None = None
+    LANGSMITH_PROJECT: str = "researchtube-local"
+    LANGSMITH_AGENT_ID: str | None = None
+    LANGSMITH_AGENT_ENVIRONMENT: str = "local"
+    LANGSMITH_WORKSPACE_ID: str | None = None
+    LANGSMITH_ENDPOINT: str = "https://api.smith.langchain.com"
+    LANGSMITH_TRACING_SAMPLING_RATE: float = 1.0
+
+    # ========================================================
     # JWT
     # ========================================================
 

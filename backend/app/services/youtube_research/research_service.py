@@ -30,6 +30,7 @@ from app.graph.youtube import (
     update_research_run_status,
 )
 from app.services.youtube_research.history_service import history_service
+from app.core.observability import build_runnable_config, build_trace_metadata
 
 
 
@@ -97,12 +98,25 @@ class YoutubeResearchService:
         # ----------------------------------------------------
         try:
             graph = create_research_graph(session)
+            trace_metadata = build_trace_metadata(
+                user_id=current_user.id,
+                username=getattr(current_user, "username", None),
+                pipeline="youtube_research",
+                research_run_id=run_id_str,
+                requested_video_count=payload.video_count,
+            )
+            trace_config = build_runnable_config(
+                run_name="youtube_research.pipeline",
+                metadata=trace_metadata,
+                tags=["pipeline:youtube_research", f"environment:{trace_metadata['environment']}"],
+            )
             result = await graph.ainvoke(
                 {
                     "user_query": payload.query,
                     "video_count": payload.video_count,
                     "research_run_id": run_id_str,
-                }
+                },
+                config=trace_config,
             )
         except Exception as exc:
             _logger.error(

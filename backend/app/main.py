@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.init_db import init_db
 from app.core.limiter import limiter
 from app.core.logging_config import configure_logging
+from app.core.observability import flush_langsmith
 
 from app.routes.auth import router as auth_router
 from app.routes.test import router as test_router
@@ -41,7 +42,10 @@ async def lifespan(app: FastAPI):
 
     logger.info("db.ready")
 
-    yield
+    try:
+        yield
+    finally:
+        flush_langsmith()
 
 
 # ============================================================
