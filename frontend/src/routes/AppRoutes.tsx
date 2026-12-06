@@ -15,6 +15,8 @@ import Chat from '../pages/Chat'
 import AuthTest from '../pages/AuthTest'
 import Profile from '../pages/Profile'
 import Settings from '../pages/Settings'
+import FeedbackTickets from '../pages/FeedbackTickets'
+import HelpPage from '../pages/HelpPage'
 import { SharedReport } from '../pages/SharedReport'
 import SharedChat from '../pages/SharedChat'
 import ShareResolver from '../pages/ShareResolver'
@@ -27,6 +29,7 @@ function AppRoutes() {
         <Route path="/" element={<Landing />} />
         <Route path="/library" element={<Library />} />
         <Route path="/about" element={<About />} />
+        <Route path="/help/:section" element={<HelpPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -47,6 +50,7 @@ function AppRoutes() {
           <Route path="/auth-test" element={<AuthTest />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/feedback" element={<FeedbackTickets />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

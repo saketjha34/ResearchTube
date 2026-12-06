@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
     from app.db.models.youtube import ResearchRun
     from app.db.models.chat import ChatSession
+    from app.db.models.feedback import FeedbackTicket
 
 
 # ============================================================
@@ -137,6 +138,15 @@ class User(Base):
     # ========================================================
 
     chat_sessions: Mapped[List["ChatSession"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+    # ========================================================
+    # FEEDBACK TICKETS
+    # ========================================================
+
+    feedback_tickets: Mapped[List["FeedbackTicket"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
     )

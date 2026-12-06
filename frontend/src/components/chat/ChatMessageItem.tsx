@@ -5,7 +5,7 @@ import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
-import { User, Copy, Check, ExternalLink, ChevronDown, ChevronUp, Sparkles, Video, Share, Clock, Globe, Play, Terminal, Loader2, Download, Maximize2, X, FileText, AlertCircle } from 'lucide-react'
+import { User, Copy, Check, ExternalLink, ChevronDown, ChevronUp, Sparkles, Video, Share, Clock, Globe, Play, Terminal, Loader2, Download, Maximize2, X, FileText, AlertCircle, Flag } from 'lucide-react'
 import {
   executePythonCodeStream,
   executeCppCodeStream,
@@ -19,6 +19,7 @@ interface ChatMessageItemProps {
   message: ChatMessage
   isStreaming?: boolean
   onShare?: () => void
+  onReport?: () => void
 }
 
 /**
@@ -909,7 +910,7 @@ function rehypeStreamingCursor() {
 }
 
 export const ChatMessageItem = React.memo(
-  function ChatMessageItem({ message, isStreaming = false, onShare }: ChatMessageItemProps) {
+  function ChatMessageItem({ message, isStreaming = false, onShare, onReport }: ChatMessageItemProps) {
   const [copied, setCopied] = useState(false)
   const [lightboxImage, setLightboxImage] = useState<string | null>(null)
   const isUser = message.role === 'user'
@@ -1204,6 +1205,18 @@ export const ChatMessageItem = React.memo(
                   >
                     <Share size={14} />
                   </button>
+
+                  {onReport && (
+                    <button
+                      type="button"
+                      onClick={onReport}
+                      className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[#888888] hover:text-white hover:bg-[#1c1c1c] transition-colors cursor-pointer"
+                      title="Report an issue with this response"
+                      aria-label="Report an issue with this response"
+                    >
+                      <Flag size={14} />
+                    </button>
+                  )}
                 </>
               )}
               {isStreaming && (

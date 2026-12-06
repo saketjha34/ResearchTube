@@ -99,6 +99,15 @@ docker compose exec api alembic -x env=dev upgrade head
 | `YOUTUBE_PROXY_URL` | Prod only | None | Generic or ScraperAPI proxy URL to prevent cloud IP bans |
 | `WEBSHARE_PROXY_USERNAME` | Optional | None | Webshare rotating residential proxy username |
 | `WEBSHARE_PROXY_PASSWORD` | Optional | None | Webshare rotating residential proxy password |
+| `SUPABASE_S3_ENDPOINT` | Feedback S3 | None | Supabase Storage S3 endpoint (`https://<project-ref>.storage.supabase.co/storage/v1/s3`) |
+| `SUPABASE_S3_REGION` | Optional | `ap-northeast-1` | Supabase Storage S3 region |
+| `SUPABASE_S3_ACCESS_KEY_ID` | Feedback S3 | None | Supabase Storage S3 Access Key ID |
+| `SUPABASE_S3_SECRET_ACCESS_KEY` | Feedback S3 | None | Supabase Storage S3 Secret Access Key |
+| `SUPABASE_FEEDBACK_BUCKET` | Optional | `feedback-attachments` | Supabase Storage bucket name for ticket screenshots |
+| `SUPABASE_PUBLIC_STORAGE_BASE_URL` | Optional | None | Public object base URL for inline screenshot links |
+| `GITHUB_FEEDBACK_REPO` | Feedback GitHub | None | Private GitHub repository for feedback issues (e.g. `username/ResearchTube-Feedback`) |
+| `GITHUB_FEEDBACK_TOKEN` | Feedback GitHub | None | Fine-grained PAT (`Issues: Read and write`) for the feedback repo |
+| `GITHUB_FEEDBACK_WEBHOOK_SECRET` | Feedback GitHub | None | HMAC SHA-256 secret for `POST /feedback/webhooks/github` |
 
 ---
 
@@ -613,4 +622,18 @@ WEBSHARE_PROXY_PASSWORD=
 
 # Option B: Generic HTTP/HTTPS Proxy or ScraperAPI
 YOUTUBE_PROXY_URL=
+
+# ============================================================
+# 9. FEEDBACK TICKETING (Supabase S3 + GitHub Issues)
+# ============================================================
+SUPABASE_S3_ENDPOINT=https://your-project-ref.storage.supabase.co/storage/v1/s3
+SUPABASE_S3_REGION=ap-northeast-1
+SUPABASE_S3_ACCESS_KEY_ID=
+SUPABASE_S3_SECRET_ACCESS_KEY=
+SUPABASE_FEEDBACK_BUCKET=feedback-attachments
+SUPABASE_PUBLIC_STORAGE_BASE_URL=https://your-project-ref.supabase.co/storage/v1/object/public/feedback-attachments
+
+GITHUB_FEEDBACK_REPO=your-username/ResearchTube-Feedback
+GITHUB_FEEDBACK_TOKEN=
+GITHUB_FEEDBACK_WEBHOOK_SECRET=
 ```

@@ -6,8 +6,15 @@ import {
   Settings as SettingsIcon, 
   LogOut, 
   ChevronRight,
-  MoreVertical
+  MoreVertical,
+  HelpCircle,
+  Ticket,
+  Bug,
+  FileText,
+  Shield,
+  Keyboard,
 } from 'lucide-react'
+import { ReportIssueModal } from './feedback/ReportIssueModal'
 
 const initialsFromName = (name?: string | null) => {
   if (!name) return 'RT'
@@ -27,8 +34,37 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [isOpen, setIsOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const helpCloseTimerRef = useRef<number | null>(null)
+
+  const openHelpMenu = () => {
+    if (helpCloseTimerRef.current !== null) {
+      window.clearTimeout(helpCloseTimerRef.current)
+      helpCloseTimerRef.current = null
+    }
+    setHelpOpen(true)
+  }
+
+  const scheduleCloseHelpMenu = () => {
+    if (helpCloseTimerRef.current !== null) {
+      window.clearTimeout(helpCloseTimerRef.current)
+    }
+    helpCloseTimerRef.current = window.setTimeout(() => {
+      setHelpOpen(false)
+      helpCloseTimerRef.current = null
+    }, 220)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (helpCloseTimerRef.current !== null) {
+        window.clearTimeout(helpCloseTimerRef.current)
+      }
+    }
+  }, [])
 
   const initials = useMemo(() => initialsFromName(user?.full_name || user?.username), [user])
   const shouldShowImage = Boolean(user?.profile_picture_url && !imageFailed)
@@ -50,6 +86,8 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
     if (isOpen) {
       document.addEventListener('mousedown', handleClickOutside)
       document.addEventListener('keydown', handleKeyDown)
+    } else {
+      setHelpOpen(false)
     }
 
     return () => {
@@ -135,6 +173,92 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
             <span>Settings</span>
           </button>
 
+          {/* Help Submenu Trigger */}
+          <div
+            className="relative"
+            onMouseEnter={openHelpMenu}
+            onMouseLeave={scheduleCloseHelpMenu}
+          >
+            <button
+              type="button"
+              onClick={() => setHelpOpen((prev) => !prev)}
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                helpOpen
+                  ? 'bg-[#2c2c2c] text-white'
+                  : 'text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <HelpCircle size={16} className="text-[#999999]" />
+                <span>Help</span>
+              </span>
+              <ChevronRight
+                size={14}
+                className={`text-[#777777] transition-transform ${
+                  helpOpen ? 'rotate-90 sm:rotate-0' : ''
+                }`}
+              />
+            </button>
+
+            {helpOpen && (
+              <div
+                className="mt-1 ml-3 pl-2 border-l border-[#333333] sm:mt-0 sm:ml-0 sm:border-l-0 sm:absolute sm:left-full sm:bottom-0 sm:pl-2 sm:z-50"
+                onMouseEnter={openHelpMenu}
+                onMouseLeave={scheduleCloseHelpMenu}
+              >
+                <div className="w-full sm:w-56 rounded-xl sm:rounded-2xl sm:border sm:border-[#2e2e2e] sm:bg-[#212121] sm:p-1.5 sm:shadow-2xl text-white">
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('/feedback')}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Ticket size={14} className="text-[#999999]" />
+                    <span>My Tickets</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOpen(false)
+                      setHelpOpen(false)
+                      setReportOpen(true)
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Bug size={14} className="text-[#999999]" />
+                    <span>Report a Bug</span>
+                  </button>
+
+                  <div className="my-1 border-t border-[#2e2e2e]" />
+
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('/help/terms')}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <FileText size={14} className="text-[#999999]" />
+                    <span>Terms of Service</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('/help/privacy')}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Shield size={14} className="text-[#999999]" />
+                    <span>Privacy Policy</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('/help/shortcuts')}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Keyboard size={14} className="text-[#999999]" />
+                    <span>Keyboard Shortcuts</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Divider */}
           <div className="my-1 border-t border-[#2e2e2e]" />
 
@@ -209,6 +333,14 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
           <MoreVertical size={16} className="text-[#555555] flex-shrink-0 hover:text-white transition-colors" />
         </button>
       )}
+
+      <ReportIssueModal
+        isOpen={reportOpen}
+        onClose={() => setReportOpen(false)}
+        defaultProductArea="general"
+        defaultCategory="bug"
+        onCreated={(ticket) => navigate(`/feedback?ticket=${ticket.id}`)}
+      />
     </div>
   )
 }

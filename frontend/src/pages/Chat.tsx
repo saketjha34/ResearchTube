@@ -11,6 +11,7 @@ import {
   Archive,
   ArchiveRestore,
   Calendar,
+  Flag,
 } from 'lucide-react'
 import {
   getAvailableVideos,
@@ -32,6 +33,7 @@ import {
 import { ChatMessageItem } from '../components/chat/ChatMessageItem'
 import { ChatInput } from '../components/chat/ChatInput'
 import { ShareConversationModal } from '../components/chat/ShareConversationModal'
+import { ReportIssueModal } from '../components/feedback/ReportIssueModal'
 
 
 
@@ -88,6 +90,8 @@ export default function Chat() {
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamingText, setStreamingText] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [reportModalOpen, setReportModalOpen] = useState(false)
+  const [reportMessageId, setReportMessageId] = useState<string | null>(null)
 
   // Claude/ChatGPT-style personalized greeting from backend API
   const fetchGreeting = useCallback(async () => {
@@ -689,6 +693,18 @@ export default function Chat() {
                 </div>
               )}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setReportMessageId(null)
+                setReportModalOpen(true)
+              }}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#282828] bg-[#141414] px-3 py-1.5 text-xs font-semibold text-[#cccccc] hover:border-[#4a4a4a] hover:bg-[#1e1e1e] hover:text-white transition-all cursor-pointer flex-shrink-0"
+              title="Report a bug with this chat"
+            >
+              <Flag size={13} className="text-[#999999]" />
+              <span>Report a Bug</span>
+            </button>
           </div>
         </header>
       )}
@@ -787,6 +803,14 @@ export default function Chat() {
                     key={msg.id}
                     message={msg}
                     onShare={handleOpenShare}
+                    onReport={
+                      msg.role === 'assistant'
+                        ? () => {
+                            setReportMessageId(msg.id)
+                            setReportModalOpen(true)
+                          }
+                        : undefined
+                    }
                   />
                 ))}
 
@@ -876,6 +900,17 @@ export default function Chat() {
         copied={shareCopied}
         onCopy={handleCopyShareUrl}
         onRevoke={handleRevokeShare}
+      />
+
+      {/* Report Issue Modal */}
+      <ReportIssueModal
+        isOpen={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        defaultProductArea="chat"
+        defaultCategory="chat_rag_issue"
+        chatSessionId={sessionId || session?.id || null}
+        chatMessageId={reportMessageId}
+        contextLabel={session?.title ? `Chat: ${session.title}` : 'Chat Response'}
       />
     </div>
   )
