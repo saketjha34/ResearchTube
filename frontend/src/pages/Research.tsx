@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ArrowUp, Loader2, Play, BookOpen, Target, TrendingUp, CheckCircle, AlertCircle, ChevronDown, ChevronUp, Copy, Check, Search, X as XIcon, Calendar, Clock, Archive, ArchiveRestore } from 'lucide-react'
+import { ArrowUp, Loader2, Play, BookOpen, Target, TrendingUp, CheckCircle, AlertCircle, ChevronDown, ChevronUp, Copy, Check, Search, X as XIcon, Calendar, Clock, Archive, ArchiveRestore, Flag } from 'lucide-react'
 import { runResearch, getHistory, getHistoryEntry, archiveHistoryEntry, type ResearchResponse, type HistoryItem } from '../api/research'
 import { useToast, ToastContainer } from '../components/Toast'
 import KnowledgeGraph from '../components/KnowledgeGraph'
+import { ReportIssueModal } from '../components/feedback/ReportIssueModal'
 
 const GREETINGS = [
   "What rabbit hole are we exploring today?",
@@ -596,6 +597,7 @@ export function ReportView({
   createdAt,
   completedAt,
   videos,
+  onReport,
 }: {
   report: ResearchResponse['report'] | HistoryItem
   query: string
@@ -603,6 +605,7 @@ export function ReportView({
   createdAt?: string | null
   completedAt?: string | null
   videos?: { video_id: string; transcript_available?: boolean | null }[]
+  onReport?: () => void
 }) {
   const r = 'executive_summary' in report ? report : (report as HistoryItem)
   const exec = 'executive_summary' in r ? (r as ResearchResponse['report']).executive_summary : (r as HistoryItem).executive_summary ?? ''
@@ -682,7 +685,20 @@ export function ReportView({
               <BookOpen size={18} className="text-[#555555]" />
               <h2 className="text-xs font-bold tracking-[0.3em] text-[#999999]" style={{fontFamily:"'Space Grotesk',sans-serif"}}>EXECUTIVE SUMMARY</h2>
             </div>
-            <CopyButton text={stripMarkdown(exec)} />
+            <div className="flex items-center gap-2">
+              {onReport && (
+                <button
+                  type="button"
+                  onClick={onReport}
+                  title="Report an issue with this research run"
+                  className="inline-flex items-center gap-1.5 border border-[#222222] bg-[#161616] px-2.5 py-1 text-[10px] font-bold tracking-[0.2em] text-[#888888] transition-colors hover:border-[#444444] hover:text-white cursor-pointer"
+                >
+                  <Flag size={10} />
+                  <span>REPORT</span>
+                </button>
+              )}
+              <CopyButton text={stripMarkdown(exec)} />
+            </div>
           </div>
           <div className="text-base sm:text-lg leading-8 text-[#cccccc] font-normal">
             <MarkdownContent content={exec} searchQuery={searchQuery} />
@@ -828,6 +844,7 @@ function Research() {
   const { toasts, toast, dismiss } = useToast()
   const [reportSearch, setReportSearch] = useState('')
   const [reportSearchOpen, setReportSearchOpen] = useState(false)
+  const [reportModalOpen, setReportModalOpen] = useState(false)
   const reportSearchRef = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -1098,11 +1115,22 @@ function Research() {
     <div className="h-full w-full flex-1 flex flex-col min-h-0 overflow-y-auto no-scrollbar text-white selection:bg-white selection:text-black">
       <div className={`mx-auto flex w-full max-w-4xl flex-col ${showHome ? 'h-full flex-1 justify-between px-4 pt-14 pb-6 md:px-6 md:pt-8 md:pb-8' : 'px-4 pt-14 pb-16 md:px-6 md:pt-8 md:pb-16'}`}>
         {/* Header Bar */}
-        <header className="mb-6 flex items-center justify-between border-b border-[#181818] pb-4 flex-shrink-0">
+        <header className="mb-6 flex items-center justify-between gap-4 border-b border-[#181818] pb-4 flex-shrink-0">
           <div>
             <h1 className="text-xl font-bold tracking-tight text-white" style={{fontFamily:"'Space Grotesk',sans-serif"}}>RESEARCHTUBE AI</h1>
             <p className="mt-1 text-xs font-semibold tracking-[0.2em] text-[#555555]">DEEP TECHNICAL RESEARCH ENGINE</p>
           </div>
+          {(activeRunId || result || historyResult) && (
+            <button
+              type="button"
+              onClick={() => setReportModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#282828] bg-[#141414] px-3.5 py-2 text-xs font-semibold text-[#cccccc] hover:border-[#4a4a4a] hover:bg-[#1e1e1e] hover:text-white transition-all cursor-pointer flex-shrink-0"
+              title="Report a bug with this research run"
+            >
+              <Flag size={13} className="text-[#999999]" />
+              <span>Report a Bug</span>
+            </button>
+          )}
         </header>
 
         {/* Archived Notice Banner */}
@@ -1209,6 +1237,7 @@ function Research() {
                 createdAt={historyResult?.created_at ?? freshRunTimestampRef.current ?? null}
                 completedAt={historyResult?.completed_at ?? freshRunTimestampRef.current ?? null}
                 videos={historyResult?.videos ?? result?.research_result?.videos}
+                onReport={() => setReportModalOpen(true)}
               />
 
               <div ref={bottomRef} />
@@ -1250,6 +1279,15 @@ function Research() {
       </div>
     )}
     <ToastContainer toasts={toasts} dismiss={dismiss} />
+    <ReportIssueModal
+      isOpen={reportModalOpen}
+      onClose={() => setReportModalOpen(false)}
+      defaultProductArea="research"
+      defaultCategory="research_quality"
+      researchRunId={activeRunId}
+      contextLabel={activeQuery ? `Research: ${activeQuery.slice(0, 60)}` : undefined}
+      onCreated={(ticket) => toast(`Ticket ${ticket.ticket_number} created.`, 'success')}
+    />
     </>
   )
 }

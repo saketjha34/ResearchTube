@@ -40,9 +40,11 @@ frontend/src/
 ├── api/                  # Async REST API wrappers (axios client)
 │   ├── auth.ts           # Credentials sign-up/login & profile calls
 │   ├── client.ts         # Axios client instance with auth interceptor
+│   ├── feedback.ts       # Ticketing, comments, close, reopen & delete calls
 │   └── research.ts       # Runs retrieval, creation, public reports
 │
 ├── components/           # Reusable UI widgets
+│   ├── feedback/         # ReportIssueModal with draft caching & file upload
 │   ├── Button.tsx        # Styled theme action button
 │   ├── Input.tsx         # Input field with form labels
 │   ├── KnowledgeGraph.tsx # Zoomable, interactive 2D concept network graph
@@ -51,7 +53,7 @@ frontend/src/
 │   ├── ProtectedRoute.tsx# Router guard for authenticated paths
 │   ├── Sidebar.tsx       # Navigation panel with pin/unpin animation
 │   ├── Toast.tsx         # Notification feedback widget
-│   └── UserMenu.tsx      # Avatar profile dropdown menu
+│   └── UserMenu.tsx      # Avatar profile dropdown with responsive Help submenu
 │
 ├── context/              # Global React context providers
 │   └── AuthContext.tsx   # Stores JWT, tracks user session state
@@ -63,6 +65,8 @@ frontend/src/
 │   ├── AuthCallback.tsx  # OAuth redirect receiver (extracts parameters)
 │   ├── AuthTest.tsx      # Sandbox view for connection testing
 │   ├── Dashboard.tsx     # Research execution control panel
+│   ├── FeedbackTickets.tsx # My Tickets & bug tracking dashboard
+│   ├── HelpPage.tsx      # Standalone Terms, Privacy Policy & Shortcuts pages
 │   ├── Landing.tsx       # Public homepage and platform features overview
 │   ├── Login.tsx         # Credentials login page
 │   ├── Profile.tsx       # Settings panel, research metrics and account deletion
@@ -91,6 +95,8 @@ The frontend uses client-side routing. Routes are divided into **Public (Unauthe
 | `/auth/callback` | OAuth | `AuthCallback.tsx` | Processes redirection tokens from Google OAuth |
 | `/dashboard` | Protected | `Dashboard.tsx` | Initiates research and displays reports |
 | `/profile` | Protected | `Profile.tsx` | User stats, password settings, account deletion |
+| `/feedback` | Protected | `FeedbackTickets.tsx` | User bug reports, status filters, replies, close/reopen/delete |
+| `/help/:section` | Public | `HelpPage.tsx` | Standalone Terms of Service, Privacy Policy & Keyboard Shortcuts pages |
 
 ---
 
@@ -112,6 +118,11 @@ Auth is coordinated via the global [`AuthContext.tsx`](file:///c:/Saket/Projects
 *   The [`KnowledgeGraph.tsx`](file:///c:/Saket/Projects/ResearchTube/frontend/src/components/KnowledgeGraph.tsx) component uses a 2D network diagram visualization.
 *   It displays key concept entities extracted from video transcripts (nodes) and their relationships (edges).
 *   Users can click, hover, drag, and zoom using standard gestures, allowing them to visualize complex technical themes extracted by the RAG agents.
+
+### 4. Report a Bug, Help Submenu & My Tickets
+*   **Contextual Bug Reporting ([`ReportIssueModal.tsx`](file:///c:/Saket/Projects/ResearchTube/frontend/src/components/feedback/ReportIssueModal.tsx)):** Portaled to `document.body` and accessible from active Research runs, Chat sessions, Chat messages, or the sidebar **Help → Report a Bug** menu. Supports screenshot/log uploads (up to 3 files, 5 MB each), interactive steps to reproduce, and `localStorage` draft persistence (`rt_feedback_draft_v1`).
+*   **My Tickets Dashboard ([`FeedbackTickets.tsx`](file:///c:/Saket/Projects/ResearchTube/frontend/src/pages/FeedbackTickets.tsx)):** Provides instant client-side status filtering (`All`, `Open`, `In Progress`, `Waiting on You`, `Resolved`, `Closed`), detail caching, `New reply` indicators, follow-up comments, and confirmation modals for closing, reopening, or deleting tickets.
+*   **Backend Setup:** Requires Supabase S3 and GitHub Issues credentials configured in [`backend/ENV_SETUP.md`](../backend/ENV_SETUP.md#10-feedback-ticketing--bug-reporting-supabase-s3--github-issues).
 
 ---
 

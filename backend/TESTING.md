@@ -15,14 +15,15 @@ backend/tests/
 ├── agents/                      # Agent 1, Agent 2, Agent 3 unit tests
 ├── core/                        # config.py, limiter.py, init_db.py, logging_config.py
 ├── db/                          # database.py (get_db lifecycle) & SQLAlchemy model metadata/validators
-├── external_service/            # duckduckgo, e2b_sandbox, email_service, html_scraper
+├── external_service/            # duckduckgo, e2b_sandbox, email_service, github_issues_service, html_scraper
 ├── graph/                       # LangGraph graph, nodes, persistence
 ├── llm/                         # DualLLM & provider wrappers
 ├── prompts/                     # Base, chat, and YouTube Jinja2 templates
 ├── rag/                         # Base chunker, embeddings, ingestor, retriever + rag/youtube/
-├── routes/                      # FastAPI route tests (auth/, chat/, sandbox/, youtube_research/, user)
+├── routes/                      # FastAPI route tests (auth/, chat/, feedback/, sandbox/, youtube_research/, user)
 ├── sandbox/                     # Python & C++ sandbox tool and route tests
-├── services/                    # Business logic tests (auth/, chat/, youtube_research/, user_service)
+├── services/                    # Business logic tests (auth/, chat/, feedback/, youtube_research/, user_service)
+├── storage/                     # Generic Supabase S3 object storage client tests (supabase_storage.py)
 ├── tools/                       # web_search & youtube_tools
 └── utils/                       # format_utils, json_utils, security_utils
 ```
@@ -36,7 +37,7 @@ backend/tests/
 ## 2. Core Testing Rules
 
 1. **Single `conftest.py`:** Keep all shared fixtures in `backend/tests/conftest.py`. Never create a second `conftest.py` at `backend/` root.
-2. **Isolated Unit Tests (No Real Network/DB/LLM Calls):** Mock PostgreSQL `AsyncSession` (`mock_async_session`), LLM providers (`DualLLM`), YouTube Data API, E2B sandboxes, SMTP, DuckDuckGo, and HTML scrapers.
+2. **Isolated Unit Tests (No Real Network/DB/LLM Calls):** Mock PostgreSQL `AsyncSession` (`mock_async_session`), LLM providers (`DualLLM`), YouTube Data API, E2B sandboxes, SMTP, DuckDuckGo, HTML scrapers, Supabase S3 (`boto3.client`), and GitHub Issues HTTP calls (`httpx.AsyncClient`).
 3. **Async Tests Use `anyio`:** Decorate async tests with `@pytest.mark.anyio` (backed by `asyncio` via the `anyio_backend` fixture in `conftest.py`). Do not use `@pytest.mark.asyncio`.
 4. **Zero `RuntimeWarning`s:** Always `await` or configure `AsyncMock` properly. The suite is verified with `-W error::RuntimeWarning`.
 5. **Focused & Independent Tests:** Keep each test function small and focused on one behavior or failure mode. Keep small test helpers local to each test file rather than coupling test modules together.
@@ -91,6 +92,7 @@ docker compose exec -T api pytest -W error::RuntimeWarning
 # Run a specific directory or test file
 docker compose exec -T api pytest tests/routes/ -v
 docker compose exec -T api pytest tests/services/auth/test_local_auth_service.py -v
+docker compose exec -T api pytest tests/storage/ tests/external_service/test_github_issues_service.py tests/services/feedback/ tests/routes/feedback/ -W error::RuntimeWarning -v
 
 # Run tests matching a keyword
 docker compose exec -T api pytest -k "stream" -v

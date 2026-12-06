@@ -198,6 +198,7 @@ flowchart TD
 * **Interactive 2D Knowledge Graph:** Real-time visual network mapping connections between research topics, video tutorials, and extracted engineering concepts.
 * **Publication-Grade Technical Reports:** Automated synthesis of structured markdown dossiers complete with score meters, prerequisite learning paths, architectural trade-offs, and timestamped citations.
 * **Unified Research & Conversational Analytics:** Comprehensive user intelligence dashboard tracking research runs, audience reach, average RAG scores, turn breakdowns, video-scoped discussions, grounding rates, and top discussed videos.
+* **Integrated Feedback Ticketing & Bug Reporting:** In-app **Report a Bug** modal (with screenshot/log uploads to Supabase S3 and draft caching), **My Tickets** (`/feedback`) dashboard with instant status filtering, two-way GitHub Issues synchronization (webhooks + concurrent pull-sync), user self-close/reopen, and S3 cleanup on deletion. See [Backend ENV_SETUP.md](backend/ENV_SETUP.md#10-feedback-ticketing--bug-reporting-supabase-s3--github-issues) for Supabase S3 and GitHub Issues setup.
 * **Public Collaboration & Sharing:** One-click public sharing tokens for research reports and chat sessions, featuring instant conversation forking into user accounts.
 * **Enterprise Session Guardian:** Hardened JWT session security with 30-minute access tokens, sliding 7–10 day refresh tokens, Argon2 password hashing, and endpoint rate limiting.
 

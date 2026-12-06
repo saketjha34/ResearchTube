@@ -13,6 +13,15 @@ from .youtube import (
     YouTubeVideo,
 )
 from .chat import ChatSession, ChatMessage, MessageRole
+from .feedback import (
+    FeedbackAttachment,
+    FeedbackCategory,
+    FeedbackComment,
+    FeedbackProductArea,
+    FeedbackSeverity,
+    FeedbackStatus,
+    FeedbackTicket,
+)
 
 __all__ = [
     "Base",
@@ -33,4 +42,11 @@ __all__ = [
     "ChatSession",
     "ChatMessage",
     "MessageRole",
+    "FeedbackTicket",
+    "FeedbackAttachment",
+    "FeedbackComment",
+    "FeedbackProductArea",
+    "FeedbackCategory",
+    "FeedbackSeverity",
+    "FeedbackStatus",
 ]

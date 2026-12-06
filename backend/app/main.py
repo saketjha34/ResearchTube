@@ -23,6 +23,7 @@ from app.routes.youtube_research import router as research_router
 from app.routes.user import router as user_router
 from app.routes.chat import router as chat_router
 from app.routes.sandbox import router as sandbox_router
+from app.routes.feedback import router as feedback_router
 
 
 # ============================================================
@@ -176,6 +177,10 @@ app.include_router(
 
 app.include_router(
     sandbox_router
+)
+
+app.include_router(
+    feedback_router
 )
 
 

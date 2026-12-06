@@ -22,6 +22,7 @@ Comprehensive reference guide to obtaining third-party API credentials, configur
   - [7. OpenAI API Key (Recommended Primary LLM & Embeddings)](#7-openai-api-key-recommended-primary-llm--embeddings)
   - [8. E2B Sandbox & Firecrawl API Keys (Optional Tools)](#8-e2b-sandbox--firecrawl-api-keys-optional-tools)
   - [9. Proxy Configuration (Production Only)](#9-proxy-configuration-production-only)
+  - [10. Feedback Ticketing & Bug Reporting (Supabase S3 + GitHub Issues)](#10-feedback-ticketing--bug-reporting-supabase-s3--github-issues)
 - [Optional LangSmith Observability](#optional-langsmith-observability)
 - [Running Locally with Docker](#running-locally-with-docker)
 - [Production Deployment (Vercel Backend)](#production-deployment-vercel-backend)
@@ -99,6 +100,15 @@ docker compose exec api alembic -x env=dev upgrade head
 | `YOUTUBE_PROXY_URL` | Prod only | None | Generic or ScraperAPI proxy URL to prevent cloud IP bans |
 | `WEBSHARE_PROXY_USERNAME` | Optional | None | Webshare rotating residential proxy username |
 | `WEBSHARE_PROXY_PASSWORD` | Optional | None | Webshare rotating residential proxy password |
+| `SUPABASE_S3_ENDPOINT` | Feedback S3 | None | Supabase Storage S3 endpoint (`https://<project-ref>.storage.supabase.co/storage/v1/s3`) |
+| `SUPABASE_S3_REGION` | Optional | `ap-northeast-1` | Supabase Storage S3 region |
+| `SUPABASE_S3_ACCESS_KEY_ID` | Feedback S3 | None | Supabase Storage S3 Access Key ID |
+| `SUPABASE_S3_SECRET_ACCESS_KEY` | Feedback S3 | None | Supabase Storage S3 Secret Access Key |
+| `SUPABASE_FEEDBACK_BUCKET` | Optional | `feedback-attachments` | Supabase Storage bucket name for ticket screenshots |
+| `SUPABASE_PUBLIC_STORAGE_BASE_URL` | Optional | None | Public object base URL for inline screenshot links |
+| `GITHUB_FEEDBACK_REPO` | Feedback GitHub | None | Private GitHub repository for feedback issues (e.g. `username/ResearchTube-Feedback`) |
+| `GITHUB_FEEDBACK_TOKEN` | Feedback GitHub | None | Fine-grained PAT (`Issues: Read and write`) for the feedback repo |
+| `GITHUB_FEEDBACK_WEBHOOK_SECRET` | Feedback GitHub | None | HMAC SHA-256 secret for `POST /feedback/webhooks/github` |
 
 ---
 
@@ -511,6 +521,66 @@ deployments do not refresh environment variables in place:
 
 ---
 
+### 10. Feedback Ticketing & Bug Reporting (Supabase S3 + GitHub Issues)
+
+Used for: The in-app **Report a Bug** modal, **My Tickets** (`/feedback`) dashboard, screenshot/log uploads, two-way GitHub Issues synchronization, and automatic S3 attachment cleanup on ticket deletion.
+
+#### Step A: Supabase S3 Storage Credentials (`feedback-attachments`)
+1. Open your project in [Supabase Dashboard](https://supabase.com/dashboard) → **Storage** → **New bucket**:
+   - Name: `feedback-attachments`
+   - Enable **Public bucket** (so GitHub Issues and the ticket UI can render image previews via `SUPABASE_PUBLIC_STORAGE_BASE_URL`; leave disabled if you prefer 7-day presigned URLs).
+2. Go to **Project Settings → Storage → S3 Access Keys**:
+   - Click **New access key**, give it a name (e.g. `researchtube-feedback`), and copy:
+     - **Access key ID** → `SUPABASE_S3_ACCESS_KEY_ID`
+     - **Secret access key** → `SUPABASE_S3_SECRET_ACCESS_KEY`
+3. Copy the **S3 Connection Endpoint** and **Region** shown on the same page:
+   - `SUPABASE_S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3`
+   - `SUPABASE_S3_REGION=ap-northeast-1` *(match your Supabase project region)*
+4. Set the public base URL (if your bucket is public):
+   - `SUPABASE_PUBLIC_STORAGE_BASE_URL=https://<project-ref>.supabase.co/storage/v1/object/public/feedback-attachments`
+
+```env
+SUPABASE_S3_ENDPOINT=https://your-project-ref.storage.supabase.co/storage/v1/s3
+SUPABASE_S3_REGION=ap-northeast-1
+SUPABASE_S3_ACCESS_KEY_ID=your_supabase_s3_access_key_id
+SUPABASE_S3_SECRET_ACCESS_KEY=your_supabase_s3_secret_access_key
+SUPABASE_FEEDBACK_BUCKET=feedback-attachments
+SUPABASE_PUBLIC_STORAGE_BASE_URL=https://your-project-ref.supabase.co/storage/v1/object/public/feedback-attachments
+```
+
+#### Step B: GitHub Feedback Repository, Status Labels & Token
+1. Create a dedicated GitHub repository (e.g. `your-username/ResearchTube-Feedback`) and set:
+   ```env
+   GITHUB_FEEDBACK_REPO=your-username/ResearchTube-Feedback
+   ```
+2. Create these `status:*` labels in **Issues → Labels** so status updates sync cleanly to **My Tickets**:
+   - `status:open` (`#980131`) — New ticket awaiting triage
+   - `status:in_progress` (`#0e8a16`) — Team is actively working on it
+   - `status:waiting_on_user` (`#5319e7`) — Waiting for user reply/logs
+   - `status:resolved` (`#0075ca`) — Fix verified
+   - `status:closed` (`#6e7781`) — Closed
+   *(Optional: create a GitHub Project Kanban board linked to the repository and update the `status:*` label in the card's side panel when moving columns.)*
+3. Generate a **Personal Access Token** at **GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens**:
+   - **Repository access:** Only select repositories → `ResearchTube-Feedback`
+   - **Permissions:** **Issues** → `Read and write`
+   - Copy the token into `GITHUB_FEEDBACK_TOKEN=github_pat_...`
+
+#### Step C: GitHub Webhook (Production Real-Time Sync)
+1. Generate a 64-character hex secret:
+   ```bash
+   python -c "import secrets; print(secrets.token_hex(32))"
+   ```
+   Paste it into `GITHUB_FEEDBACK_WEBHOOK_SECRET=`.
+2. In your GitHub feedback repo, go to **Settings → Webhooks → Add webhook**:
+   - **Payload URL:** `https://<your-backend-domain>/feedback/webhooks/github`
+   - **Content type:** `application/json`
+   - **Secret:** Same secret as `GITHUB_FEEDBACK_WEBHOOK_SECRET`
+   - **Events:** Let me select individual events → check **Issues** and **Issue comments**
+   - Click **Add webhook**.
+   > **Local Development Note:** GitHub cannot reach `http://localhost:8000` without a tunnel (such as `ngrok`). Even without a webhook locally, ResearchTube automatically runs **concurrent GitHub REST API pull-sync** whenever you load or click **Refresh** in **My Tickets**.
+
+---
+
 ## `.env.example` Configuration Template
 
 This matches [`backend/.env.example`](.env.example) with all compulsory fields and safe defaults pre-filled:
@@ -613,4 +683,18 @@ WEBSHARE_PROXY_PASSWORD=
 
 # Option B: Generic HTTP/HTTPS Proxy or ScraperAPI
 YOUTUBE_PROXY_URL=
+
+# ============================================================
+# 9. FEEDBACK TICKETING (Supabase S3 + GitHub Issues)
+# ============================================================
+SUPABASE_S3_ENDPOINT=https://your-project-ref.storage.supabase.co/storage/v1/s3
+SUPABASE_S3_REGION=ap-northeast-1
+SUPABASE_S3_ACCESS_KEY_ID=
+SUPABASE_S3_SECRET_ACCESS_KEY=
+SUPABASE_FEEDBACK_BUCKET=feedback-attachments
+SUPABASE_PUBLIC_STORAGE_BASE_URL=https://your-project-ref.supabase.co/storage/v1/object/public/feedback-attachments
+
+GITHUB_FEEDBACK_REPO=your-username/ResearchTube-Feedback
+GITHUB_FEEDBACK_TOKEN=
+GITHUB_FEEDBACK_WEBHOOK_SECRET=
 ```

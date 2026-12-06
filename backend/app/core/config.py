@@ -87,6 +87,25 @@ class Settings(BaseSettings):
     SMTP_USE_TLS: bool = True
 
     # ========================================================
+    # FEEDBACK TICKETING (SUPABASE S3 + GITHUB ISSUES)
+    # ========================================================
+
+    SUPABASE_S3_ENDPOINT: str | None = None
+    SUPABASE_S3_REGION: str = "ap-northeast-1"
+    SUPABASE_S3_ACCESS_KEY_ID: str | None = None
+    SUPABASE_S3_SECRET_ACCESS_KEY: str | None = None
+    SUPABASE_FEEDBACK_BUCKET: str = "feedback-attachments"
+    SUPABASE_PUBLIC_STORAGE_BASE_URL: str | None = None
+
+    # Internal attachment policy constants (configured in code, not .env)
+    FEEDBACK_MAX_ATTACHMENTS: int = 3
+    FEEDBACK_MAX_FILE_SIZE_MB: int = 5
+
+    GITHUB_FEEDBACK_REPO: str | None = None
+    GITHUB_FEEDBACK_TOKEN: str | None = None
+    GITHUB_FEEDBACK_WEBHOOK_SECRET: str | None = None
+
+    # ========================================================
     # CONFIG
     # ========================================================
 
