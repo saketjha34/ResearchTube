@@ -6,7 +6,7 @@ This document covers the architectural design, database schemas, agent workflows
 
 ### Core Documentation Links
 
-* **[Environment Configuration Guide (ENV_SETUP.md)](ENV_SETUP.md)** — Step-by-step instructions for acquiring API keys (Google Gemini, YouTube Data v3, Google OAuth, OpenAI, E2B, Firecrawl, Gmail SMTP), configuring `.env` from [`.env.example`](.env.example), setting up JWT secrets, local/Supabase database URLs, and proxy credentials.
+* **[Environment Configuration Guide (ENV_SETUP.md)](ENV_SETUP.md)** — Step-by-step instructions for acquiring API keys (Google Gemini, YouTube Data v3, Google OAuth, OpenAI, E2B, Firecrawl, Gmail SMTP, Supabase S3, and GitHub Issues), configuring `.env` from [`.env.example`](.env.example), setting up JWT secrets, local/Supabase database URLs, and proxy credentials.
 * **[Database Migrations Guide (MIGRATIONS.md)](MIGRATIONS.md)** — Operational reference for managing Alembic migrations with asynchronous SQLAlchemy (`asyncpg`) across dual workmodes (`dev` and `prod`), including Supabase connection pooler configurations.
 * **[Backend Testing Guide (TESTING.md)](TESTING.md)** — Unit testing rules, folder conventions, component-by-component testing patterns, and commands to run `pytest` via Docker or locally.
 * **[LangSmith Observability Guide](LANGSMITH_OBSERVABILITY.md)** — Optional, fail-open per-user research/chat tracing, full LangGraph execution visibility, RAG outputs, environment configuration, privacy controls, Vercel deployment refresh, filtering, and validation.
@@ -286,6 +286,15 @@ Outbound YouTube API and scraper requests are routed through a proxy-aware facto
 | **POST** | `/sandbox/cpp/stream` | No | `30 / minute` | Stream C++20 sandbox execution via SSE |
 | **GET** | `/user/stats` | Yes | `30 / minute` | Aggregate unified research & chat intelligence statistics |
 | **DELETE** | `/user/account` | Yes | `3 / hour` | Permanently delete user profile and all associated data |
+| **GET** | `/feedback/options` | No | `60 / minute` | Retrieve feedback dropdown options & attachment limits |
+| **POST** | `/feedback/tickets` | Yes | `10 / minute` | Submit a bug report or feedback ticket with optional Supabase S3 attachments |
+| **GET** | `/feedback/tickets` | Yes | `60 / minute` | List authenticated user's feedback tickets (with concurrent GitHub pull-sync) |
+| **GET** | `/feedback/tickets/{ticket_id}` | Yes | `60 / minute` | Get ticket details, attachments, and replies (with GitHub pull-sync) |
+| **DELETE** | `/feedback/tickets/{ticket_id}` | Yes | `20 / minute` | Delete ticket from dashboard & clean up Supabase S3 attachments |
+| **POST** | `/feedback/tickets/{ticket_id}/comments` | Yes | `20 / minute` | Add a follow-up comment (synced to GitHub; blocked if resolved/closed) |
+| **PATCH** | `/feedback/tickets/{ticket_id}/close` | Yes | `20 / minute` | User self-close ticket (syncs closed state to GitHub Issue) |
+| **PATCH** | `/feedback/tickets/{ticket_id}/reopen` | Yes | `20 / minute` | Reopen a resolved or closed ticket (syncs open state to GitHub Issue) |
+| **POST** | `/feedback/webhooks/github` | HMAC | — | Receive signed GitHub `issues` & `issue_comment` webhook events |
 
 ---
 
@@ -490,9 +499,20 @@ If you prefer running the FastAPI app directly on your host machine for developm
 
 ---
 
+## Feedback Ticketing & Object Storage (`Supabase S3 + GitHub Issues`)
+
+ResearchTube includes an integrated bug reporting and support ticketing subsystem:
+
+*   **Generic Object Storage (`app/storage/supabase_storage.py`):** Reusable S3-compatible client (`SupabaseStorageService`) supporting `upload_bytes`, `delete_object`, `get_presigned_url`, and filename sanitization.
+*   **Modular Feedback Services (`app/services/feedback/`):** Split into `constants.py` (dropdown options & label maps), `attachment_service.py` (MIME/size validation & Supabase S3 upload), `github_sync_service.py` (two-way webhook + concurrent pull-sync + timeout issue recovery), and `feedback_service.py` (ticket CRUD, follow-up comments, user self-close, reopen, and S3 cleanup on delete).
+*   **Feedback Routes (`app/routes/feedback/`):** Divided into `options_routes.py`, `ticket_routes.py`, `ticket_actions_routes.py`, and `webhook_routes.py`.
+*   **Setup Instructions:** Follow **Section 10** of [ENV_SETUP.md](ENV_SETUP.md#10-feedback-ticketing--bug-reporting-supabase-s3--github-issues) to configure `SUPABASE_S3_*` and `GITHUB_FEEDBACK_*` variables.
+
+---
+
 ## Testing
 
-The backend includes a comprehensive unit test suite in `backend/tests/` (`238` tests) covering `agents`, `core`, `db`, `external_service`, `graph`, `llm`, `prompts`, `rag`, `routes`, `sandbox`, `services`, `tools`, and `utils`.
+The backend includes a comprehensive unit test suite in `backend/tests/` covering `agents`, `core`, `db`, `external_service`, `graph`, `llm`, `prompts`, `rag`, `routes`, `sandbox`, `services`, `storage`, `tools`, and `utils`.
 
 For full testing rules, component patterns, and conventions, see **[TESTING.md](TESTING.md)**.
 
