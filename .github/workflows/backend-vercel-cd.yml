@@ -110,15 +110,16 @@ jobs:
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_BACKEND_PROJECT_ID }}
+      NODE_OPTIONS: --no-deprecation
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup Python 3.11
+      - name: Setup Python 3.13
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v6
