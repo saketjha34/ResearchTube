@@ -42,7 +42,7 @@ export const ChatInput = React.memo(function ChatInput({
     const textarea = textareaRef.current
     if (!textarea) return
     textarea.style.height = 'auto'
-    const nextHeight = Math.min(Math.max(textarea.scrollHeight, 24), 180)
+    const nextHeight = Math.min(Math.max(textarea.scrollHeight, 44), 180)
     textarea.style.height = `${nextHeight}px`
   }, [input])
 
@@ -65,16 +65,16 @@ export const ChatInput = React.memo(function ChatInput({
   }
 
   return (
-    <div className="relative w-full rounded-2xl border border-[#2a2a2a] bg-[#111111] p-3 shadow-2xl transition-colors duration-200 focus-within:border-[#555555] focus-within:ring-1 focus-within:ring-white/10">
+    <div className="relative w-full rounded-2xl border border-white/15 bg-gradient-to-b from-white/[0.04] to-[#101010] p-3.5 sm:p-4 shadow-2xl transition-all duration-200 focus-within:border-white/35 focus-within:shadow-[0_0_0_1px_rgba(255,255,255,0.12),0_12px_36px_rgba(0,0,0,0.6)]">
       <textarea
         ref={textareaRef}
-        rows={1}
+        rows={2}
         value={input}
         disabled={disabled}
         onChange={(e) => setInput(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
-        className="w-full resize-none bg-transparent pr-10 text-[13px] sm:text-sm leading-relaxed text-white placeholder:text-[#555555] focus:outline-none max-h-44 disabled:opacity-50"
+        className="w-full resize-none bg-transparent pr-10 text-sm sm:text-[15px] font-normal leading-relaxed text-white placeholder:text-[#5c5c64] focus:outline-none max-h-44 disabled:opacity-50"
       />
 
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#1a1a1a] mt-1.5">

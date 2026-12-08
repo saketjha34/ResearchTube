@@ -1222,6 +1222,8 @@ function Sidebar({ collapsed, onToggle }: SidebarProps) {
           </div>
         )}
 
+        {collapsed && <div className="flex-1" />}
+
         {/* Footer profile menu */}
         <div
           data-tour="user-profile"

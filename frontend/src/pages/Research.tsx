@@ -27,6 +27,31 @@ const PLACEHOLDER_TOPICS = [
   "Cracking large-scale system design interviews",
 ];
 
+const RECENT_RESEARCH_COLLAPSED_KEY = 'rt_recent_research_collapsed_v1'
+
+const readRecentResearchCollapsed = (): boolean => {
+  try {
+    return localStorage.getItem(RECENT_RESEARCH_COLLAPSED_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function formatRelativeTime(iso?: string | null): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (isNaN(date.getTime())) return ''
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000))
+  if (diffSec < 60) return 'just now'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  const diffDay = Math.floor(diffHr / 24)
+  if (diffDay < 7) return `${diffDay}d ago`
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
 
 function YoutubeIcon({ className = 'h-3.5 w-3.5', size = 14 }: { className?: string; size?: number }) {
   return (
@@ -845,6 +870,10 @@ function Research() {
   const [reportSearch, setReportSearch] = useState('')
   const [reportSearchOpen, setReportSearchOpen] = useState(false)
   const [reportModalOpen, setReportModalOpen] = useState(false)
+  const [recentRuns, setRecentRuns] = useState<HistoryItem[]>([])
+  const [recentResearchCollapsed, setRecentResearchCollapsed] = useState<boolean>(() =>
+    readRecentResearchCollapsed()
+  )
   const reportSearchRef = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -852,6 +881,33 @@ function Research() {
   const greeting = GREETINGS[new Date().getHours() % GREETINGS.length]
   const { status: loadingStatus, fade: loadingFade } = useLoadingStatus(LOADING_STATUSES)
   const activeRunId = searchParams.get('run')
+
+  useEffect(() => {
+    if (activeRunId) return
+    let active = true
+    getHistory(1, 10, false)
+      .then((res) => {
+        if (active) setRecentRuns(res.items || [])
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [activeRunId])
+
+  const toggleRecentResearchCollapsed = () => {
+    setRecentResearchCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(RECENT_RESEARCH_COLLAPSED_KEY, String(next))
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next
+    })
+  }
+
+  const visibleRecentRuns = useMemo(() => recentRuns.slice(0, 3), [recentRuns])
 
   // Load past history run when URL search param activeRunId changes
   useEffect(() => {
@@ -1184,11 +1240,78 @@ function Research() {
 
         {/* Empty State Centered Search Dialog (only when no run is active and not loading) */}
         {showHome ? (
-          <div className="flex flex-col justify-center flex-1 max-w-2xl mx-auto w-full animate-fade-in my-auto py-2">
+          <div className="flex flex-col justify-center flex-1 max-w-3xl mx-auto w-full animate-fade-in my-auto py-2">
             <div className="w-full flex flex-col items-start">
-              <h2 className="text-base md:text-lg font-bold tracking-tight text-left text-[#cccccc] mb-6" style={{fontFamily:"'Space Grotesk',sans-serif"}}>{greeting}</h2>
+              <h2 className="text-base md:text-lg font-bold tracking-tight text-left text-[#e4e4e7] mb-5" style={{fontFamily:"'Space Grotesk',sans-serif"}}>{greeting}</h2>
               <InputBox query={query} setQuery={setQuery} videoCount={videoCount} setVideoCount={setVideoCount} loading={loading} onSubmit={() => void submit()} onKeyDown={onKeyDown} inputRef={inputRef} placeholder={typingPlaceholder} showOptions={showOptions} setShowOptions={setShowOptions} attachedVideos={attachedVideos} setAttachedVideos={setAttachedVideos} videoInputOpen={videoInputOpen} setVideoInputOpen={setVideoInputOpen} videoUrlInput={videoUrlInput} setVideoUrlInput={setVideoUrlInput} videoInputError={videoInputError} setVideoInputError={setVideoInputError} />
             </div>
+
+            {visibleRecentRuns.length > 0 && (
+              <div className="mt-7 w-full max-w-3xl mx-auto animate-fade-in">
+                <div className="mb-2.5 flex items-center justify-between px-0.5">
+                  <button
+                    type="button"
+                    onClick={toggleRecentResearchCollapsed}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8a8a8a] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span>Recent research</span>
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform duration-200 ${
+                        recentResearchCollapsed ? '-rotate-90' : 'rotate-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+                {!recentResearchCollapsed && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 animate-fade-in">
+                    {visibleRecentRuns.map((r) => (
+                      <button
+                        key={r.run_id}
+                        type="button"
+                        onClick={() => setSearchParams({ run: r.run_id })}
+                        className="group relative flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#121212] text-left transition-all duration-200 hover:border-white/35 hover:shadow-[0_8px_30px_rgba(255,255,255,0.06)] cursor-pointer"
+                      >
+                        {/* Top Stacked Report Preview */}
+                        <div className="relative h-32 w-full overflow-hidden bg-gradient-to-b from-white/[0.12] via-white/[0.06] to-[#111111] px-3.5 pt-3.5">
+                          {/* Back stacked card */}
+                          <div className="mx-2 h-2.5 rounded-t-lg border border-b-0 border-white/15 bg-[#1b1b1b]/90" />
+
+                          {/* Front report preview sheet */}
+                          <div className="relative -mt-0.5 h-full rounded-t-lg border border-white/20 bg-[#0c0c0c] p-3 shadow-lg transition-transform duration-200 group-hover:-translate-y-0.5">
+                            <p className="text-[11px] font-semibold text-white line-clamp-2 leading-snug">
+                              {r.query}
+                            </p>
+                            <div className="mt-1 flex items-center gap-1.5 text-[9px] font-mono text-[#888888]">
+                              <span>{r.video_count} {r.video_count === 1 ? 'video' : 'videos'}</span>
+                              {r.key_topics?.[0] && (
+                                <>
+                                  <span>·</span>
+                                  <span className="truncate text-[#aaaaaa]">{r.key_topics[0]}</span>
+                                </>
+                              )}
+                            </div>
+                            <p className="mt-1.5 text-[9.5px] leading-relaxed text-[#7c7c85] line-clamp-3">
+                              {r.executive_summary || r.research_question || 'Technical research dossier and knowledge graph.'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Bottom Footer */}
+                        <div className="flex w-full items-center justify-between gap-2 border-t border-white/10 bg-[#151515] px-3.5 py-2.5">
+                          <span className="truncate text-xs font-medium text-[#e4e4e7] group-hover:text-white">
+                            {r.query}
+                          </span>
+                          <span className="flex-shrink-0 text-[11px] text-[#7c7c85]">
+                            {formatRelativeTime(r.completed_at || r.created_at)}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
         <div className="space-y-10 flex-1">
@@ -1395,7 +1518,7 @@ function InputBox({
   }
 
   return (
-    <div data-tour="research-input" className="w-full border border-[#222222] bg-[#111111] transition-all focus-within:border-[#444444] rounded-2xl shadow-xl overflow-hidden">
+    <div data-tour="research-input" className="w-full border border-white/15 bg-gradient-to-b from-white/[0.04] to-[#101010] transition-all duration-200 focus-within:border-white/35 focus-within:shadow-[0_0_0_1px_rgba(255,255,255,0.12),0_12px_36px_rgba(0,0,0,0.6)] rounded-2xl shadow-2xl overflow-hidden">
       {/* Attached Video Chips (Rendered when videos are linked) */}
       {attachedVideos.length > 0 && (
         <div className="px-5 pt-4 pb-2 flex flex-wrap items-center gap-2 border-b border-[#1c1c1c] bg-[#0c0c0d]">
@@ -1437,14 +1560,14 @@ function InputBox({
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={handleTextareaPaste}
-          rows={3}
+          rows={2}
           placeholder={
             attachedVideos.length > 0
               ? 'Enter inquiry or research prompt for these videos (e.g. Compare architectural patterns, key insights)...'
               : placeholder || 'Research best resources to learn...'
           }
           disabled={loading}
-          className="w-full resize-none bg-transparent text-base font-semibold tracking-wide text-white outline-none placeholder:text-[#444444] disabled:opacity-50"
+          className="w-full resize-none bg-transparent text-sm sm:text-[15px] font-normal leading-relaxed text-white outline-none placeholder:text-[#5c5c64] disabled:opacity-50"
           style={{ fontFamily: "'Manrope',sans-serif" }}
         />
       </div>
