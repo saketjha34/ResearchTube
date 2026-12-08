@@ -20,6 +20,7 @@ from sqlalchemy import (
     Enum as SQLEnum,
     ForeignKey,
     Integer,
+    Sequence,
     String,
     Text,
     func,
@@ -28,6 +29,13 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
+
+FEEDBACK_TICKET_SEQ = Sequence(
+    "feedback_ticket_number_seq",
+    metadata=Base.metadata,
+    start=1,
+    increment=1,
+)
 
 if TYPE_CHECKING:
     from app.db.models.user import User

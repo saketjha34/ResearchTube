@@ -29,9 +29,9 @@ from typing import Optional
 import urllib.request
 
 # pyrefly: ignore [missing-import]
+import httpx
 import structlog
 
-from googleapiclient.discovery import build
 from langchain_core.tools import tool
 # pyrefly: ignore [missing-import]
 from youtube_transcript_api import YouTubeTranscriptApi
@@ -43,16 +43,49 @@ logger = structlog.get_logger("youtube_tools")
 
 
 # ============================================================
-# YOUTUBE CLIENT (YouTube Data API v3)
+# LIGHTWEIGHT YOUTUBE DATA API v3 CLIENT (Replaces 98MB googleapiclient)
 # ============================================================
 
-youtube = build(
-    "youtube",
-    "v3",
-    developerKey=settings.YOUTUBE_API_KEY,
-)
 
-# googleapiclient Resource objects are NOT thread-safe; synchronize multi-threaded access.
+class _YouTubeEndpointRequest:
+    def __init__(self, endpoint: str, params: dict):
+        self._endpoint = endpoint
+        self._params = params
+
+    def execute(self) -> dict:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.get(
+                f"https://www.googleapis.com/youtube/v3/{self._endpoint}",
+                params=self._params,
+            )
+            resp.raise_for_status()
+            return resp.json()
+
+
+class _YouTubeResource:
+    def __init__(self, endpoint: str, api_key: str):
+        self._endpoint = endpoint
+        self._api_key = api_key
+
+    def list(self, **kwargs) -> _YouTubeEndpointRequest:
+        params = {k: v for k, v in kwargs.items() if v is not None}
+        params["key"] = self._api_key
+        return _YouTubeEndpointRequest(self._endpoint, params)
+
+
+class _YouTubeDataAPIClient:
+    def __init__(self, api_key: str):
+        self._api_key = api_key
+
+    def search(self) -> _YouTubeResource:
+        return _YouTubeResource("search", self._api_key)
+
+    def videos(self) -> _YouTubeResource:
+        return _YouTubeResource("videos", self._api_key)
+
+
+youtube = _YouTubeDataAPIClient(api_key=settings.YOUTUBE_API_KEY)
+
 _youtube_api_lock = threading.Lock()
 
 

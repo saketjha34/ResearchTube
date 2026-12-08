@@ -45,12 +45,35 @@ async def test_selective_gzip_middleware_skips_stream_paths():
 async def test_lifespan_and_rate_limit_handler():
     assert RateLimitExceeded in app.exception_handlers
 
+    mock_engine = MagicMock()
+    mock_engine.dispose = AsyncMock()
     with (
         patch("app.main.configure_logging") as mock_cfg,
         patch("app.main.init_db", new_callable=AsyncMock) as mock_init_db,
+        patch("app.main.engine", mock_engine),
+        patch("app.main.settings.ENVIRONMENT", "dev"),
     ):
         async with lifespan(app):
             pass
 
     mock_cfg.assert_called_once()
     mock_init_db.assert_awaited_once()
+    mock_engine.dispose.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_lifespan_skips_init_db_in_prod():
+    mock_engine = MagicMock()
+    mock_engine.dispose = AsyncMock()
+    with (
+        patch("app.main.configure_logging") as mock_cfg,
+        patch("app.main.init_db", new_callable=AsyncMock) as mock_init_db,
+        patch("app.main.engine", mock_engine),
+        patch("app.main.settings.ENVIRONMENT", "prod"),
+    ):
+        async with lifespan(app):
+            pass
+
+    mock_cfg.assert_called_once()
+    mock_init_db.assert_not_awaited()
+    mock_engine.dispose.assert_awaited_once()
