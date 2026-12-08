@@ -986,7 +986,7 @@ function Sidebar({ collapsed, onToggle }: SidebarProps) {
       </button>
 
       <aside
-        className={`fixed left-0 top-0 z-50 md:z-30 flex h-screen flex-col border-r border-[#181818] bg-black transition-all duration-300 md:translate-x-0 ${
+        className={`fixed left-0 inset-y-0 z-50 md:z-30 flex h-dvh flex-col border-r border-[#181818] bg-black transition-all duration-300 md:translate-x-0 ${
           open ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         }`}
         style={{ width: collapsed ? '64px' : '288px' }}
@@ -1223,7 +1223,10 @@ function Sidebar({ collapsed, onToggle }: SidebarProps) {
         )}
 
         {/* Footer profile menu */}
-        <div data-tour="user-profile" className="flex-shrink-0 border-t border-[#181818] p-3">
+        <div
+          data-tour="user-profile"
+          className="flex-shrink-0 border-t border-[#181818] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        >
           <UserMenu collapsed={collapsed} />
         </div>
       </aside>

@@ -39,6 +39,7 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
   const [imageFailed, setImageFailed] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const helpCloseTimerRef = useRef<number | null>(null)
+  const openedByHoverRef = useRef(false)
 
   const openHelpMenu = () => {
     if (helpCloseTimerRef.current !== null) {
@@ -53,6 +54,7 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
       window.clearTimeout(helpCloseTimerRef.current)
     }
     helpCloseTimerRef.current = window.setTimeout(() => {
+      openedByHoverRef.current = false
       setHelpOpen(false)
       helpCloseTimerRef.current = null
     }, 220)
@@ -111,7 +113,7 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
       {/* Popover Menu Dialog (matching Image 1) */}
       {isOpen && (
         <div
-          className={`absolute z-50 rounded-2xl border border-[#2e2e2e] bg-[#212121] p-1.5 shadow-2xl animate-fade-in text-white backdrop-blur-md select-none ${
+          className={`absolute z-50 rounded-2xl border border-[#2e2e2e] bg-[#212121] p-1.5 shadow-2xl animate-fade-in text-white backdrop-blur-md select-none max-h-[calc(100dvh-6.5rem)] overflow-y-auto sm:max-h-none sm:overflow-visible ${
             collapsed 
               ? 'left-14 bottom-0 w-64' 
               : 'bottom-full mb-2 left-0 right-0 w-full'
@@ -176,12 +178,30 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
           {/* Help Submenu Trigger */}
           <div
             className="relative"
-            onMouseEnter={openHelpMenu}
-            onMouseLeave={scheduleCloseHelpMenu}
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') {
+                openedByHoverRef.current = true
+                openHelpMenu()
+              }
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'mouse') {
+                scheduleCloseHelpMenu()
+              }
+            }}
           >
             <button
               type="button"
-              onClick={() => setHelpOpen((prev) => !prev)}
+              onClick={() => {
+                if (!helpOpen) {
+                  openedByHoverRef.current = false
+                  openHelpMenu()
+                } else if (openedByHoverRef.current) {
+                  openedByHoverRef.current = false
+                } else {
+                  setHelpOpen(false)
+                }
+              }}
               className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                 helpOpen
                   ? 'bg-[#2c2c2c] text-white'
@@ -203,8 +223,16 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
             {helpOpen && (
               <div
                 className="mt-1 ml-3 pl-2 border-l border-[#333333] sm:mt-0 sm:ml-0 sm:border-l-0 sm:absolute sm:left-full sm:bottom-0 sm:pl-2 sm:z-50"
-                onMouseEnter={openHelpMenu}
-                onMouseLeave={scheduleCloseHelpMenu}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    openHelpMenu()
+                  }
+                }}
+                onPointerLeave={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    scheduleCloseHelpMenu()
+                  }
+                }}
               >
                 <div className="w-full sm:w-56 rounded-xl sm:rounded-2xl sm:border sm:border-[#2e2e2e] sm:bg-[#212121] sm:p-1.5 sm:shadow-2xl text-white">
                   <button
