@@ -12,10 +12,12 @@ import {
   ArchiveRestore,
   Calendar,
   Flag,
+  MessageSquare,
 } from 'lucide-react'
 import {
   getAvailableVideos,
   getChatSession,
+  listChatSessions,
   createChatSession,
   renameChatSession,
   archiveChatSession,
@@ -27,6 +29,7 @@ import {
   type AvailableVideo,
   type VideoScopeMode,
   type ChatMessage,
+  type ChatSession,
   type ChatSessionDetail,
   type SSEStatusEvent,
 } from '../api/chat'
@@ -36,6 +39,90 @@ import { ShareConversationModal } from '../components/chat/ShareConversationModa
 import { ReportIssueModal } from '../components/feedback/ReportIssueModal'
 
 
+
+const RECENT_CHATS_COLLAPSED_KEY = 'rt_recent_chats_collapsed_v1'
+
+const readRecentChatsCollapsed = (): boolean => {
+  try {
+    return localStorage.getItem(RECENT_CHATS_COLLAPSED_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function formatRelativeTime(iso?: string | null): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (isNaN(date.getTime())) return ''
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000))
+  if (diffSec < 60) return 'just now'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  const diffDay = Math.floor(diffHr / 24)
+  if (diffDay < 7) return `${diffDay}d ago`
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function ChatSkeletonLoader() {
+  return (
+    <div className="flex-1 min-h-0 w-full overflow-y-auto custom-scrollbar animate-fade-in">
+      <div className="w-full max-w-5xl mx-auto px-4 py-6 space-y-6">
+        <style>{`
+          @keyframes chatShimmer {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+          }
+          .chat-shimmer {
+            background: linear-gradient(90deg, #161616 25%, #232326 50%, #161616 75%);
+            background-size: 200% 100%;
+            animation: chatShimmer 1.5s infinite linear;
+          }
+        `}</style>
+
+        {/* Centered date pill skeleton */}
+        <div className="flex justify-center pt-1 pb-2">
+          <div className="h-7 w-52 rounded-full border border-[#222222] chat-shimmer" />
+        </div>
+
+        {/* User prompt bubble skeleton (right) */}
+        <div className="flex justify-end">
+          <div className="w-64 sm:w-80 rounded-2xl border border-[#242424] bg-[#121212] p-4 space-y-2">
+            <div className="h-3.5 w-full rounded chat-shimmer" />
+            <div className="h-3.5 w-2/3 rounded chat-shimmer" />
+          </div>
+        </div>
+
+        {/* Assistant response card skeleton (left) */}
+        <div className="max-w-3xl rounded-2xl border border-[#222222] bg-[#101010] p-6 space-y-3.5">
+          <div className="flex items-center gap-2.5 pb-1">
+            <div className="h-5 w-5 rounded-md chat-shimmer" />
+            <div className="h-3 w-28 rounded chat-shimmer" />
+          </div>
+          <div className="h-3.5 w-full rounded chat-shimmer" />
+          <div className="h-3.5 w-11/12 rounded chat-shimmer" />
+          <div className="h-3.5 w-4/5 rounded chat-shimmer" />
+          <div className="h-3.5 w-3/5 rounded chat-shimmer" />
+        </div>
+
+        {/* Second user prompt bubble skeleton (right) */}
+        <div className="flex justify-end">
+          <div className="w-52 sm:w-64 rounded-2xl border border-[#242424] bg-[#121212] p-3.5 space-y-2">
+            <div className="h-3.5 w-4/5 rounded chat-shimmer" />
+          </div>
+        </div>
+
+        {/* Second assistant response skeleton */}
+        <div className="max-w-2xl rounded-2xl border border-[#222222] bg-[#101010] p-5 space-y-3">
+          <div className="h-3.5 w-10/12 rounded chat-shimmer" />
+          <div className="h-3.5 w-3/4 rounded chat-shimmer" />
+          <div className="h-3.5 w-1/2 rounded chat-shimmer" />
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function formatChatCreationDate(dateString?: string | null): string {
   if (!dateString) return ''
@@ -92,6 +179,37 @@ export default function Chat() {
   const [error, setError] = useState<string | null>(null)
   const [reportModalOpen, setReportModalOpen] = useState(false)
   const [reportMessageId, setReportMessageId] = useState<string | null>(null)
+  const [recentChats, setRecentChats] = useState<ChatSession[]>([])
+  const [recentChatsCollapsed, setRecentChatsCollapsed] = useState<boolean>(() =>
+    readRecentChatsCollapsed()
+  )
+
+  useEffect(() => {
+    if (sessionId) return
+    let active = true
+    listChatSessions(false, false)
+      .then((res) => {
+        if (active) setRecentChats(res.sessions || [])
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [sessionId])
+
+  const toggleRecentChatsCollapsed = () => {
+    setRecentChatsCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(RECENT_CHATS_COLLAPSED_KEY, String(next))
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next
+    })
+  }
+
+  const visibleRecentChats = recentChats.slice(0, 3)
 
   // Claude/ChatGPT-style personalized greeting from backend API
   const fetchGreeting = useCallback(async () => {
@@ -194,19 +312,58 @@ export default function Chat() {
     void fetchVideos()
   }, [])
 
-  // Load active session
+  const sessionCacheRef = useRef<Record<string, ChatSessionDetail>>({})
+  const activeSessionReqRef = useRef<string | null>(null)
+
+  const applyLoadedSession = useCallback(
+    (data: ChatSessionDetail) => {
+      setSession(data)
+      setMessages(data.messages || [])
+      setTitleInput(data.title || 'Chat Session')
+      if (data.scope_mode === 'all') {
+        setScopeMode('all')
+        setSelectedVideo(null)
+      } else if (data.scope_mode === 'video' || data.video_id) {
+        setScopeMode('video')
+        if (data.video_id && availableVideos.length > 0) {
+          const match = availableVideos.find((v) => v.db_id === data.video_id)
+          if (match) setSelectedVideo(match)
+        }
+      } else {
+        setScopeMode('none')
+        setSelectedVideo(null)
+      }
+    },
+    [availableVideos]
+  )
+
+  // Keep selectedVideo in sync if availableVideos finishes loading after session
+  useEffect(() => {
+    if (session?.video_id && availableVideos.length > 0 && !selectedVideo) {
+      const match = availableVideos.find((v) => v.db_id === session.video_id)
+      if (match) setSelectedVideo(match)
+    }
+  }, [session?.video_id, availableVideos, selectedVideo])
+
+  // Load session when sessionId changes (cached for instant switches, shimmer skeleton otherwise)
   useEffect(() => {
     if (!sessionId) {
+      activeSessionReqRef.current = null
       setSession(null)
       setMessages([])
       return
     }
 
-
-    // If we just created this session ourselves (during handleSubmit), skip the
-    // re-fetch entirely so we do not clear the optimistic messages or interrupt
-    // the ongoing stream. The ref is cleared once streaming completes.
     if (justCreatedSessionRef.current === sessionId) {
+      return
+    }
+
+    activeSessionReqRef.current = sessionId
+    const cached = sessionCacheRef.current[sessionId]
+    if (cached) {
+      applyLoadedSession(cached)
+      setLoadingSession(false)
+      setError(null)
       return
     }
 
@@ -215,34 +372,32 @@ export default function Chat() {
       setError(null)
       try {
         const data = await getChatSession(sessionId)
-        setSession(data)
-        setMessages(data.messages || [])
-        setTitleInput(data.title || 'Chat Session')
-
-        // Resolve scope mode & video
-        if (data.scope_mode === 'all') {
-          setScopeMode('all')
-          setSelectedVideo(null)
-        } else if (data.scope_mode === 'video' || data.video_id) {
-          setScopeMode('video')
-          if (data.video_id && availableVideos.length > 0) {
-            const match = availableVideos.find((v) => v.db_id === data.video_id)
-            if (match) setSelectedVideo(match)
-          }
-        } else {
-          setScopeMode('none')
-          setSelectedVideo(null)
+        sessionCacheRef.current[sessionId] = data
+        if (activeSessionReqRef.current === sessionId) {
+          applyLoadedSession(data)
         }
       } catch (err) {
         console.error('Failed to fetch session:', err)
-        setError('Failed to load this chat session. It may have been deleted.')
+        if (activeSessionReqRef.current === sessionId) {
+          setError('Failed to load this chat session. It may have been deleted.')
+        }
       } finally {
-        setLoadingSession(false)
+        if (activeSessionReqRef.current === sessionId) {
+          setLoadingSession(false)
+        }
       }
     }
 
     void load()
-  }, [sessionId, availableVideos])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId])
+
+  // Keep cached session messages fresh after streaming/sending
+  useEffect(() => {
+    if (session?.id && !isStreaming) {
+      sessionCacheRef.current[session.id] = { ...session, messages }
+    }
+  }, [session, messages, isStreaming])
 
 
 
@@ -746,10 +901,7 @@ export default function Chat() {
       {/* Main Conversation Container */}
       <div className="flex-1 min-h-0 w-full flex flex-col justify-between">
         {loadingSession ? (
-          <div className="flex flex-1 items-center justify-center py-20 text-[#666666]">
-            <Loader2 size={24} className="animate-spin text-white mr-2" />
-            <span className="text-xs">Loading conversation...</span>
-          </div>
+          <ChatSkeletonLoader />
         ) : messages.length === 0 && !isStreaming ? (
           /* Empty / New Chat State: Chat box centered in viewport */
           <div className="flex flex-1 flex-col items-center justify-center min-h-0 h-full w-full max-w-3xl mx-auto px-4 animate-fade-in overflow-y-auto">
@@ -776,14 +928,57 @@ export default function Chat() {
                 onToggleWebSearch={setWebSearchActive}
               />
             </div>
+
+            {visibleRecentChats.length > 0 && (
+              <div className="mt-6 w-full max-w-3xl animate-fade-in">
+                <div className="mb-2.5 flex items-center justify-between px-0.5">
+                  <button
+                    type="button"
+                    onClick={toggleRecentChatsCollapsed}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8a8a8a] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span>Recent chats</span>
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform duration-200 ${
+                        recentChatsCollapsed ? '-rotate-90' : 'rotate-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+                {!recentChatsCollapsed && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 animate-fade-in">
+                    {visibleRecentChats.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => navigate(`/chat/${c.id}`)}
+                        className="group relative flex flex-col justify-between rounded-2xl border border-white/12 bg-gradient-to-b from-white/[0.06] to-[#111111] p-4 min-h-[88px] text-left transition-all duration-200 hover:border-white/30 hover:from-white/[0.1] hover:to-[#151515] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1.5 text-[#999999] min-w-0">
+                          <MessageSquare size={13} className="flex-shrink-0 text-white/70" />
+                          <span className="text-[11px] font-mono truncate">
+                            {formatRelativeTime(c.updated_at || c.created_at) || 'Recent'}
+                          </span>
+                        </div>
+                        <p className="mt-2.5 text-sm font-medium text-[#e4e4e7] group-hover:text-white line-clamp-2 leading-snug">
+                          {c.title || 'Untitled Chat'}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           /* Active Message Thread + Sticky Bottom Chat Box */
           <>
             <div
+              key={session?.id || 'thread'}
               ref={messagesContainerRef}
               onScroll={handleContainerScroll}
-              className="flex-1 min-h-0 w-full overflow-y-auto custom-scrollbar"
+              className="flex-1 min-h-0 w-full overflow-y-auto custom-scrollbar animate-fade-in"
             >
               <div className="w-full max-w-5xl mx-auto px-4 py-4 space-y-6">
                 {/* Chat Creation Date & Time Header */}

@@ -1,7 +1,9 @@
 import { useMemo, useState, useRef, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { 
+  ArrowLeft,
   User as UserIcon, 
   Settings as SettingsIcon, 
   LogOut, 
@@ -13,6 +15,8 @@ import {
   FileText,
   Shield,
   Keyboard,
+  Scale,
+  ExternalLink,
 } from 'lucide-react'
 import { ReportIssueModal } from './feedback/ReportIssueModal'
 
@@ -35,11 +39,16 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
   const navigate = useNavigate()
   const [isOpen, setIsOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [legalOpen, setLegalOpen] = useState(false)
+  const [mobileView, setMobileView] = useState<'root' | 'help' | 'legal'>('root')
   const [reportOpen, setReportOpen] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const mobileSheetRef = useRef<HTMLDivElement>(null)
   const helpCloseTimerRef = useRef<number | null>(null)
+  const legalCloseTimerRef = useRef<number | null>(null)
   const openedByHoverRef = useRef(false)
+  const legalOpenedByHoverRef = useRef(false)
 
   const openHelpMenu = () => {
     if (helpCloseTimerRef.current !== null) {
@@ -56,7 +65,27 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
     helpCloseTimerRef.current = window.setTimeout(() => {
       openedByHoverRef.current = false
       setHelpOpen(false)
+      setLegalOpen(false)
       helpCloseTimerRef.current = null
+    }, 220)
+  }
+
+  const openLegalMenu = () => {
+    if (legalCloseTimerRef.current !== null) {
+      window.clearTimeout(legalCloseTimerRef.current)
+      legalCloseTimerRef.current = null
+    }
+    setLegalOpen(true)
+  }
+
+  const scheduleCloseLegalMenu = () => {
+    if (legalCloseTimerRef.current !== null) {
+      window.clearTimeout(legalCloseTimerRef.current)
+    }
+    legalCloseTimerRef.current = window.setTimeout(() => {
+      legalOpenedByHoverRef.current = false
+      setLegalOpen(false)
+      legalCloseTimerRef.current = null
     }, 220)
   }
 
@@ -64,6 +93,9 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
     return () => {
       if (helpCloseTimerRef.current !== null) {
         window.clearTimeout(helpCloseTimerRef.current)
+      }
+      if (legalCloseTimerRef.current !== null) {
+        window.clearTimeout(legalCloseTimerRef.current)
       }
     }
   }, [])
@@ -74,7 +106,10 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
   // Close when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+      const target = event.target as Node
+      const insideDesktop = menuRef.current?.contains(target)
+      const insideMobile = mobileSheetRef.current?.contains(target)
+      if (!insideDesktop && !insideMobile) {
         setIsOpen(false)
       }
     }
@@ -90,6 +125,8 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
       document.addEventListener('keydown', handleKeyDown)
     } else {
       setHelpOpen(false)
+      setLegalOpen(false)
+      setMobileView('root')
     }
 
     return () => {
@@ -103,6 +140,13 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
     navigate(path)
   }
 
+  const handleOpenNewTab = (path: string) => {
+    setIsOpen(false)
+    setHelpOpen(false)
+    setLegalOpen(false)
+    window.open(path, '_blank', 'noopener,noreferrer')
+  }
+
   const handleLogout = async () => {
     setIsOpen(false)
     await logout()
@@ -110,10 +154,10 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
 
   return (
     <div ref={menuRef} className="relative w-full">
-      {/* Popover Menu Dialog (matching Image 1) */}
+      {/* Desktop Popover Menu Dialog (>= sm) */}
       {isOpen && (
         <div
-          className={`absolute z-50 rounded-2xl border border-[#2e2e2e] bg-[#212121] p-1.5 shadow-2xl animate-fade-in text-white backdrop-blur-md select-none max-h-[calc(100dvh-6.5rem)] overflow-y-auto sm:max-h-none sm:overflow-visible ${
+          className={`hidden sm:block absolute z-50 rounded-2xl border border-[#2e2e2e] bg-[#212121] p-1.5 shadow-2xl animate-fade-in text-white backdrop-blur-md select-none ${
             collapsed 
               ? 'left-14 bottom-0 w-64' 
               : 'bottom-full mb-2 left-0 right-0 w-full'
@@ -260,28 +304,112 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
 
                   <button
                     type="button"
-                    onClick={() => handleNavigate('/help/terms')}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
-                  >
-                    <FileText size={14} className="text-[#999999]" />
-                    <span>Terms of Service</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('/help/privacy')}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
-                  >
-                    <Shield size={14} className="text-[#999999]" />
-                    <span>Privacy Policy</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => handleNavigate('/help/shortcuts')}
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
                   >
                     <Keyboard size={14} className="text-[#999999]" />
                     <span>Keyboard Shortcuts</span>
                   </button>
+
+                  <div className="my-1 border-t border-[#2e2e2e]" />
+
+                  {/* Legal Nested Submenu */}
+                  <div
+                    className="relative"
+                    onPointerEnter={(e) => {
+                      if (e.pointerType === 'mouse') {
+                        legalOpenedByHoverRef.current = true
+                        openLegalMenu()
+                      }
+                    }}
+                    onPointerLeave={(e) => {
+                      if (e.pointerType === 'mouse') {
+                        scheduleCloseLegalMenu()
+                      }
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!legalOpen) {
+                          legalOpenedByHoverRef.current = false
+                          openLegalMenu()
+                        } else if (legalOpenedByHoverRef.current) {
+                          legalOpenedByHoverRef.current = false
+                        } else {
+                          setLegalOpen(false)
+                        }
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                        legalOpen
+                          ? 'bg-[#2c2c2c] text-white'
+                          : 'text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Scale size={14} className="text-[#999999]" />
+                        <span>Legal</span>
+                      </span>
+                      <ChevronRight
+                        size={13}
+                        className={`text-[#777777] transition-transform ${
+                          legalOpen ? 'rotate-90 sm:rotate-0' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {legalOpen && (
+                      <div
+                        className="mt-1 ml-3 pl-2 border-l border-[#333333] sm:mt-0 sm:ml-0 sm:border-l-0 sm:absolute sm:left-full sm:bottom-0 sm:pl-2 sm:z-50"
+                        onPointerEnter={(e) => {
+                          if (e.pointerType === 'mouse') {
+                            openLegalMenu()
+                          }
+                        }}
+                        onPointerLeave={(e) => {
+                          if (e.pointerType === 'mouse') {
+                            scheduleCloseLegalMenu()
+                          }
+                        }}
+                      >
+                        <div className="w-full sm:w-52 rounded-xl sm:rounded-2xl sm:border sm:border-[#2e2e2e] sm:bg-[#212121] sm:p-1.5 sm:shadow-2xl text-white">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenNewTab('/help/usage')}
+                            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Shield size={13} className="text-[#999999]" />
+                              <span>Usage policy</span>
+                            </span>
+                            <ExternalLink size={11} className="text-[#666666]" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenNewTab('/help/privacy')}
+                            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Shield size={13} className="text-[#999999]" />
+                              <span>Privacy policy</span>
+                            </span>
+                            <ExternalLink size={11} className="text-[#666666]" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenNewTab('/help/terms')}
+                            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[#cccccc] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <FileText size={13} className="text-[#999999]" />
+                              <span>Terms of service</span>
+                            </span>
+                            <ExternalLink size={11} className="text-[#666666]" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -369,6 +497,171 @@ function UserMenu({ collapsed = false }: UserMenuProps) {
         defaultCategory="bug"
         onCreated={(ticket) => navigate(`/feedback?ticket=${ticket.id}`)}
       />
+
+      {/* Mobile Bottom Sheet Drill-Down Menu (< sm) */}
+      {isOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-end bg-black/60 backdrop-blur-xs sm:hidden"
+            onClick={() => setIsOpen(false)}
+          >
+            <div
+              ref={mobileSheetRef}
+              className="w-full rounded-t-3xl border-t border-[#2e2e2e] bg-[#212121] px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white shadow-2xl select-none"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Drag Handle */}
+              <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-[#4a4a4a]" />
+
+              {mobileView === 'root' && (
+                <div className="space-y-1">
+                  <div className="px-3 py-2 text-xs text-[#999999] truncate">
+                    {user?.email || (user?.username ? `@${user.username}` : 'Account')}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('/profile')}
+                    className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <UserIcon size={18} className="text-[#999999]" />
+                    <span>Profile</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('/settings')}
+                    className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <SettingsIcon size={18} className="text-[#999999]" />
+                    <span>Settings</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setMobileView('help')}
+                    className="w-full flex items-center justify-between px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3">
+                      <HelpCircle size={18} className="text-[#999999]" />
+                      <span>Help</span>
+                    </span>
+                    <ChevronRight size={16} className="text-[#777777]" />
+                  </button>
+
+                  <div className="my-2 border-t border-[#2e2e2e]" />
+
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <LogOut size={18} className="text-[#999999]" />
+                    <span>Log out</span>
+                  </button>
+                </div>
+              )}
+
+              {mobileView === 'help' && (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setMobileView('root')}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl text-sm font-semibold text-white hover:bg-[#2c2c2c] transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft size={18} className="text-[#cccccc]" />
+                    <span>Help</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('/feedback')}
+                    className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Ticket size={18} className="text-[#999999]" />
+                    <span>My Tickets</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOpen(false)
+                      setReportOpen(true)
+                    }}
+                    className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Bug size={18} className="text-[#999999]" />
+                    <span>Report a Bug</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('/help/shortcuts')}
+                    className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Keyboard size={18} className="text-[#999999]" />
+                    <span>Keyboard Shortcuts</span>
+                  </button>
+
+                  <div className="my-2 border-t border-[#2e2e2e]" />
+
+                  <button
+                    type="button"
+                    onClick={() => setMobileView('legal')}
+                    className="w-full flex items-center justify-between px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3">
+                      <Scale size={18} className="text-[#999999]" />
+                      <span>Legal</span>
+                    </span>
+                    <ChevronRight size={16} className="text-[#777777]" />
+                  </button>
+                </div>
+              )}
+
+              {mobileView === 'legal' && (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setMobileView('help')}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl text-sm font-semibold text-white hover:bg-[#2c2c2c] transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft size={18} className="text-[#cccccc]" />
+                    <span>Legal</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenNewTab('/help/usage')}
+                    className="w-full flex items-center justify-between px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span>Usage policy</span>
+                    <ExternalLink size={15} className="text-[#777777]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenNewTab('/help/privacy')}
+                    className="w-full flex items-center justify-between px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span>Privacy policy</span>
+                    <ExternalLink size={15} className="text-[#777777]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenNewTab('/help/terms')}
+                    className="w-full flex items-center justify-between px-3 py-3 rounded-xl text-sm font-medium text-[#e4e4e7] hover:bg-[#2c2c2c] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span>Terms of service</span>
+                    <ExternalLink size={15} className="text-[#777777]" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   )
 }
