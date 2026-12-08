@@ -8,6 +8,15 @@ import pytest
 from app.storage.supabase_storage import SupabaseStorageService
 
 
+def _s3_settings():
+    return SimpleNamespace(
+        SUPABASE_S3_ENDPOINT="https://example.supabase.co/storage/v1/s3",
+        SUPABASE_S3_ACCESS_KEY_ID="key-id",
+        SUPABASE_S3_SECRET_ACCESS_KEY="secret",
+        SUPABASE_S3_REGION="ap-northeast-1",
+    )
+
+
 def test_sanitize_filename():
     svc = SupabaseStorageService()
     assert svc.sanitize_filename("../../evil file (1).png") == "evil_file_1_.png"
@@ -17,15 +26,7 @@ def test_sanitize_filename():
 
 def test_is_configured_checks_required_credentials():
     svc = SupabaseStorageService()
-    with patch(
-        "app.storage.supabase_storage.settings",
-        SimpleNamespace(
-            SUPABASE_S3_ENDPOINT="https://example.supabase.co/storage/v1/s3",
-            SUPABASE_S3_ACCESS_KEY_ID="key-id",
-            SUPABASE_S3_SECRET_ACCESS_KEY="secret",
-            SUPABASE_S3_REGION="ap-northeast-1",
-        ),
-    ):
+    with patch("app.storage.supabase_storage.settings", _s3_settings()):
         assert svc.is_configured() is True
 
     with patch(
@@ -43,19 +44,15 @@ def test_is_configured_checks_required_credentials():
 @pytest.mark.anyio
 async def test_upload_bytes_returns_public_url_when_base_given():
     svc = SupabaseStorageService()
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status = MagicMock()
     mock_client = MagicMock()
+    mock_client.__enter__.return_value = mock_client
+    mock_client.put.return_value = mock_resp
 
     with (
-        patch(
-            "app.storage.supabase_storage.settings",
-            SimpleNamespace(
-                SUPABASE_S3_ENDPOINT="https://example.supabase.co/storage/v1/s3",
-                SUPABASE_S3_ACCESS_KEY_ID="key-id",
-                SUPABASE_S3_SECRET_ACCESS_KEY="secret",
-                SUPABASE_S3_REGION="ap-northeast-1",
-            ),
-        ),
-        patch("app.storage.supabase_storage.boto3.client", return_value=mock_client),
+        patch("app.storage.supabase_storage.settings", _s3_settings()),
+        patch("app.storage.supabase_storage.httpx.Client", return_value=mock_client),
     ):
         key, url = await svc.upload_bytes(
             bucket="feedback-attachments",
@@ -67,31 +64,25 @@ async def test_upload_bytes_returns_public_url_when_base_given():
 
     assert key == "tickets/RT-0001/shot.png"
     assert url == "https://cdn.example.com/public/feedback-attachments/tickets/RT-0001/shot.png"
-    mock_client.put_object.assert_called_once_with(
-        Bucket="feedback-attachments",
-        Key="tickets/RT-0001/shot.png",
-        Body=b"png-bytes",
-        ContentType="image/png",
-    )
+    mock_client.put.assert_called_once()
+    put_args, put_kwargs = mock_client.put.call_args
+    assert put_args[0] == "https://example.supabase.co/storage/v1/s3/feedback-attachments/tickets/RT-0001/shot.png"
+    assert put_kwargs["content"] == b"png-bytes"
+    assert "Authorization" in put_kwargs["headers"]
 
 
 @pytest.mark.anyio
 async def test_upload_bytes_falls_back_to_presigned_url():
     svc = SupabaseStorageService()
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status = MagicMock()
     mock_client = MagicMock()
-    mock_client.generate_presigned_url.return_value = "https://signed.example.com/obj"
+    mock_client.__enter__.return_value = mock_client
+    mock_client.put.return_value = mock_resp
 
     with (
-        patch(
-            "app.storage.supabase_storage.settings",
-            SimpleNamespace(
-                SUPABASE_S3_ENDPOINT="https://example.supabase.co/storage/v1/s3",
-                SUPABASE_S3_ACCESS_KEY_ID="key-id",
-                SUPABASE_S3_SECRET_ACCESS_KEY="secret",
-                SUPABASE_S3_REGION="ap-northeast-1",
-            ),
-        ),
-        patch("app.storage.supabase_storage.boto3.client", return_value=mock_client),
+        patch("app.storage.supabase_storage.settings", _s3_settings()),
+        patch("app.storage.supabase_storage.httpx.Client", return_value=mock_client),
     ):
         key, url = await svc.upload_bytes(
             bucket="feedback-attachments",
@@ -100,38 +91,31 @@ async def test_upload_bytes_falls_back_to_presigned_url():
         )
 
     assert key == "tickets/RT-0001/shot.png"
-    assert url == "https://signed.example.com/obj"
-    mock_client.generate_presigned_url.assert_called_once()
+    assert "X-Amz-Algorithm=AWS4-HMAC-SHA256" in url
+    assert "X-Amz-Signature=" in url
 
 
 @pytest.mark.anyio
 async def test_delete_object_and_presigned_url():
     svc = SupabaseStorageService()
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status = MagicMock()
     mock_client = MagicMock()
-    mock_client.generate_presigned_url.return_value = "https://signed.example.com/dl"
+    mock_client.__enter__.return_value = mock_client
+    mock_client.delete.return_value = mock_resp
 
     with (
-        patch(
-            "app.storage.supabase_storage.settings",
-            SimpleNamespace(
-                SUPABASE_S3_ENDPOINT="https://example.supabase.co/storage/v1/s3",
-                SUPABASE_S3_ACCESS_KEY_ID="key-id",
-                SUPABASE_S3_SECRET_ACCESS_KEY="secret",
-                SUPABASE_S3_REGION="ap-northeast-1",
-            ),
-        ),
-        patch("app.storage.supabase_storage.boto3.client", return_value=mock_client),
+        patch("app.storage.supabase_storage.settings", _s3_settings()),
+        patch("app.storage.supabase_storage.httpx.Client", return_value=mock_client),
     ):
         await svc.delete_object(bucket="feedback-attachments", object_key="tickets/RT-0001/a.png")
         dl_url = await svc.get_presigned_url(
             bucket="feedback-attachments", object_key="tickets/RT-0001/a.png", expires_in=600
         )
 
-    mock_client.delete_object.assert_called_once_with(
-        Bucket="feedback-attachments",
-        Key="tickets/RT-0001/a.png",
-    )
-    assert dl_url == "https://signed.example.com/dl"
+    mock_client.delete.assert_called_once()
+    assert "X-Amz-Expires=600" in dl_url
+    assert "X-Amz-Signature=" in dl_url
 
 
 @pytest.mark.anyio

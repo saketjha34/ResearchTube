@@ -5,7 +5,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.db.database import Base, get_db
+from sqlalchemy.pool import NullPool
+
+from app.db.database import Base, build_engine_kwargs, get_db
 
 
 @pytest.mark.anyio
@@ -55,3 +57,25 @@ def test_base_metadata_registers_all_tables():
         "final_reports",
     }
     assert expected.issubset(set(Base.metadata.tables.keys()))
+
+
+def test_build_engine_kwargs_dev_vs_prod_pooler():
+    dev_kwargs = build_engine_kwargs("postgresql+asyncpg://postgres:postgres@localhost:5432/db", "dev")
+    assert dev_kwargs["pool_pre_ping"] is True
+    assert "poolclass" not in dev_kwargs
+    assert dev_kwargs["connect_args"] == {}
+
+    pooler_kwargs = build_engine_kwargs(
+        "postgresql+asyncpg://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres",
+        "prod",
+    )
+    assert pooler_kwargs["poolclass"] is NullPool
+    assert "pool_pre_ping" not in pooler_kwargs
+    assert pooler_kwargs["connect_args"] == {
+        "statement_cache_size": 0,
+        "prepared_statement_cache_size": 0,
+    }
+
+    prod_direct_kwargs = build_engine_kwargs("postgresql+asyncpg://u:p@db.host:5432/postgres", "prod")
+    assert prod_direct_kwargs["poolclass"] is NullPool
+    assert prod_direct_kwargs["connect_args"] == {}

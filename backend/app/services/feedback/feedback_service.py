@@ -11,7 +11,7 @@ from typing import Any, Optional
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 import structlog
@@ -64,8 +64,9 @@ class FeedbackService:
         return get_feedback_options()
 
     async def _next_ticket_number(self, db: AsyncSession) -> str:
-        count = await db.scalar(select(func.count(FeedbackTicket.id)))
-        return f"RT-{(count or 0) + 1:04d}"
+        """Allocate a monotonic, concurrency-safe ticket number from Postgres SEQUENCE."""
+        seq_val = await db.scalar(text("SELECT nextval('feedback_ticket_number_seq')"))
+        return f"RT-{int(seq_val or 1):04d}"
 
     async def _load_ticket_detail(
         self, db: AsyncSession, ticket_id: UUID

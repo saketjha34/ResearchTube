@@ -68,7 +68,7 @@ async def test_create_ticket_happy_path(mock_async_session):
     user = SimpleNamespace(id=uuid4(), username="alice", email="alice@example.com")
     loaded_ticket = _sample_ticket_obj(user_id=user.id)
 
-    mock_async_session.scalar = AsyncMock(return_value=0)
+    mock_async_session.scalar = AsyncMock(return_value=1)
     with (
         patch(
             "app.services.feedback.feedback_service.validate_attachments",
@@ -99,6 +99,7 @@ async def test_create_ticket_happy_path(mock_async_session):
 
     assert res.ticket_number == "RT-0001"
     assert res.github_issue_number == 10
+    mock_async_session.scalar.assert_awaited_once()
     mock_async_session.commit.assert_awaited_once()
 
 
