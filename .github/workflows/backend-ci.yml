@@ -39,21 +39,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup Python 3.11
+      - name: Setup Python from .python-version
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: |
+          python-version-file: backend/.python-version
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
             backend/requirements.txt
             backend/requirements-dev.txt
+          working-directory: backend
 
       - name: Create virtual environment and install dependencies
         run: |
-          python -m venv .venv
-          . .venv/bin/activate
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          uv venv .venv --python "$(tr -d '[:space:]' < .python-version)"
+          uv pip install --python .venv/bin/python -r requirements-dev.txt
 
       - name: Verify FastAPI app imports cleanly
         run: |
@@ -112,7 +115,7 @@ jobs:
         run: |
           {
             echo "### Backend Python venv CI"
-            echo "- Python: \`3.11\`"
+            echo "- Python: \`$(tr -d '[:space:]' < .python-version)\`"
             echo "- Command: \`pytest -W error::RuntimeWarning -v\`"
             echo "- Status: \`${{ job.status }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

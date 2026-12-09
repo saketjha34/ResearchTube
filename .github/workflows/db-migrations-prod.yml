@@ -46,19 +46,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: |
-            backend/requirements.txt
-            backend/requirements-dev.txt
-
-      - name: Install backend dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+      - name: Build backend Docker image (from backend/Dockerfile)
+        run: docker build -t researchtube-backend-migrator .
 
       - name: Validate PROD_DATABASE_URL & check current revision
         run: |
@@ -67,12 +56,26 @@ jobs:
             exit 1
           fi
 
+          run_alembic() {
+            docker run --rm \
+              -e ENVIRONMENT \
+              -e PROD_DATABASE_URL \
+              -e DATABASE_URL \
+              -e GEMINI_API_KEY \
+              -e YOUTUBE_API_KEY \
+              -e JWT_SECRET_KEY \
+              -e GOOGLE_CLIENT_ID \
+              -e GOOGLE_CLIENT_SECRET \
+              researchtube-backend-migrator alembic "$@"
+          }
+
           echo "=== Available Alembic Heads ==="
-          HEAD_REV=$(alembic heads | grep -E '^[0-9a-f]{8,}' | tail -n1 | awk '{print $1}')
-          alembic heads
+          HEADS_OUT=$(run_alembic heads)
+          echo "$HEADS_OUT"
+          HEAD_REV=$(echo "$HEADS_OUT" | grep -E '^[0-9a-f]{8,}' | tail -n1 | awk '{print $1}')
 
           echo "=== Current Production Revision (Before) ==="
-          BEFORE_OUT=$(alembic -x env=prod current)
+          BEFORE_OUT=$(run_alembic -x env=prod current)
           echo "$BEFORE_OUT"
           BEFORE_RAW=$(echo "$BEFORE_OUT" | grep -E '^[0-9a-f]{8,}' | tail -n1 || true)
           BEFORE_REV=$(echo "$BEFORE_RAW" | awk '{print $1}')
@@ -81,7 +84,7 @@ jobs:
           echo "head_rev=$HEAD_REV" >> "$GITHUB_ENV"
 
           {
-            echo "### Supabase Production Migration"
+            echo "### Supabase Production Migration (Docker)"
             echo "| Field | Value |"
             echo "|---|---|"
             echo "| Mode | \`$( [ "${{ inputs.stamp_head }}" = "true" ] && echo "STAMP HEAD" || ([ "${{ inputs.dry_run }}" = "true" ] && echo "DRY RUN (--sql only)" || echo "APPLY MIGRATION") )\` |"
@@ -107,7 +110,16 @@ jobs:
           fi
 
           echo "=== Pending Migration SQL Preview ($RANGE) ==="
-          alembic -x env=prod upgrade "$RANGE" --sql | tee /tmp/migration_preview.sql
+          docker run --rm \
+            -e ENVIRONMENT \
+            -e PROD_DATABASE_URL \
+            -e DATABASE_URL \
+            -e GEMINI_API_KEY \
+            -e YOUTUBE_API_KEY \
+            -e JWT_SECRET_KEY \
+            -e GOOGLE_CLIENT_ID \
+            -e GOOGLE_CLIENT_SECRET \
+            researchtube-backend-migrator alembic -x env=prod upgrade "$RANGE" --sql | tee /tmp/migration_preview.sql
 
           {
             echo ""
@@ -123,8 +135,27 @@ jobs:
       - name: Stamp existing DB as head (one-time setup)
         if: ${{ inputs.stamp_head == true }}
         run: |
-          alembic -x env=prod stamp head
-          AFTER_REV=$(alembic -x env=prod current)
+          docker run --rm \
+            -e ENVIRONMENT \
+            -e PROD_DATABASE_URL \
+            -e DATABASE_URL \
+            -e GEMINI_API_KEY \
+            -e YOUTUBE_API_KEY \
+            -e JWT_SECRET_KEY \
+            -e GOOGLE_CLIENT_ID \
+            -e GOOGLE_CLIENT_SECRET \
+            researchtube-backend-migrator alembic -x env=prod stamp head
+
+          AFTER_REV=$(docker run --rm \
+            -e ENVIRONMENT \
+            -e PROD_DATABASE_URL \
+            -e DATABASE_URL \
+            -e GEMINI_API_KEY \
+            -e YOUTUBE_API_KEY \
+            -e JWT_SECRET_KEY \
+            -e GOOGLE_CLIENT_ID \
+            -e GOOGLE_CLIENT_SECRET \
+            researchtube-backend-migrator alembic -x env=prod current)
           echo "Stamped at: $AFTER_REV"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "**Stamped Successfully** — Current Revision: \`${AFTER_REV:-none}\`" >> "$GITHUB_STEP_SUMMARY"
@@ -133,10 +164,28 @@ jobs:
         if: ${{ inputs.dry_run == false && inputs.stamp_head == false }}
         run: |
           echo "=== Applying Migration ==="
-          alembic -x env=prod upgrade "${{ inputs.target_revision }}"
+          docker run --rm \
+            -e ENVIRONMENT \
+            -e PROD_DATABASE_URL \
+            -e DATABASE_URL \
+            -e GEMINI_API_KEY \
+            -e YOUTUBE_API_KEY \
+            -e JWT_SECRET_KEY \
+            -e GOOGLE_CLIENT_ID \
+            -e GOOGLE_CLIENT_SECRET \
+            researchtube-backend-migrator alembic -x env=prod upgrade "${{ inputs.target_revision }}"
 
           echo "=== Current Production Revision (After) ==="
-          AFTER_OUT=$(alembic -x env=prod current)
+          AFTER_OUT=$(docker run --rm \
+            -e ENVIRONMENT \
+            -e PROD_DATABASE_URL \
+            -e DATABASE_URL \
+            -e GEMINI_API_KEY \
+            -e YOUTUBE_API_KEY \
+            -e JWT_SECRET_KEY \
+            -e GOOGLE_CLIENT_ID \
+            -e GOOGLE_CLIENT_SECRET \
+            researchtube-backend-migrator alembic -x env=prod current)
           echo "$AFTER_OUT"
           AFTER_REV=$(echo "$AFTER_OUT" | grep -E '^[0-9a-f]{8,}' | tail -n1 || true)
 
