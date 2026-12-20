@@ -63,6 +63,8 @@ export function VideoScopeSelector({
   const activeFloatingVideo = isDesktop ? (inspectedVideo || hoveredVideo) : null
 
   const handleToggle = () => {
+    clearTimeout(triggerHoverTimeoutRef.current)
+    clearTimeout(hoverTimeoutRef.current)
     const next = !open
     if (onToggleOpen) {
       onToggleOpen(next)
@@ -75,6 +77,8 @@ export function VideoScopeSelector({
   }
 
   const handleClose = useCallback(() => {
+    clearTimeout(triggerHoverTimeoutRef.current)
+    clearTimeout(hoverTimeoutRef.current)
     if (onToggleOpen) {
       onToggleOpen(false)
     } else {
@@ -87,6 +91,8 @@ export function VideoScopeSelector({
   }, [onToggleOpen, onClose])
 
   const handleChooseScope = (mode: VideoScopeMode, video: AvailableVideo | null) => {
+    clearTimeout(triggerHoverTimeoutRef.current)
+    clearTimeout(hoverTimeoutRef.current)
     if (onSelectScope) {
       onSelectScope(mode, video)
     } else if (onSelect) {
@@ -156,23 +162,45 @@ export function VideoScopeSelector({
     const minPadding = 16
 
     const cardHeight = triggerPreviewRef.current?.offsetHeight || 480
-    const availableHeight = window.innerHeight - minPadding * 2
+    const viewportAvailableHeight = window.innerHeight - minPadding * 2
+
+    const spaceAbove = triggerRect.top - minPadding - margin
+    const spaceBelow = window.innerHeight - minPadding - triggerRect.bottom - margin
+    const spaceRight = window.innerWidth - minPadding - triggerRect.right - margin
+    const spaceLeft = triggerRect.left - minPadding - margin
 
     let left = Math.max(minPadding, Math.min(triggerRect.left, window.innerWidth - cardWidth - minPadding))
+    let top: number
+    let maxHeight = viewportAvailableHeight
 
-    let top = triggerRect.top - cardHeight - margin
-    if (top < minPadding) {
-      if (triggerRect.bottom + cardHeight + margin <= window.innerHeight - minPadding) {
-        top = triggerRect.bottom + margin
-      } else {
-        top = minPadding
-      }
+    if (spaceAbove >= cardHeight) {
+      top = triggerRect.top - cardHeight - margin
+    } else if (spaceBelow >= cardHeight) {
+      top = triggerRect.bottom + margin
+    } else if (spaceRight >= cardWidth) {
+      left = triggerRect.right + margin
+      top = Math.max(
+        minPadding,
+        Math.min(triggerRect.bottom - cardHeight, window.innerHeight - cardHeight - minPadding)
+      )
+    } else if (spaceLeft >= cardWidth) {
+      left = triggerRect.left - cardWidth - margin
+      top = Math.max(
+        minPadding,
+        Math.min(triggerRect.bottom - cardHeight, window.innerHeight - cardHeight - minPadding)
+      )
+    } else if (spaceAbove >= spaceBelow) {
+      maxHeight = Math.max(160, spaceAbove)
+      top = Math.max(minPadding, triggerRect.top - Math.min(cardHeight, maxHeight) - margin)
+    } else {
+      maxHeight = Math.max(160, spaceBelow)
+      top = triggerRect.bottom + margin
     }
 
     setTriggerPreviewPos({
       top: Math.round(top),
       left: Math.round(left),
-      maxHeight: Math.round(availableHeight),
+      maxHeight: Math.round(maxHeight),
     })
   }, [showSelectedPreview, open, selectedVideo, isDesktop])
 
@@ -362,6 +390,7 @@ export function VideoScopeSelector({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation()
+                  clearTimeout(triggerHoverTimeoutRef.current)
                   handleChooseScope('none', null)
                   setShowSelectedPreview(false)
                 }}
@@ -611,6 +640,7 @@ export function VideoScopeSelector({
           <VideoScopePreviewCard
             video={selectedVideo}
             isSelected={true}
+            className="!max-h-full"
             onClose={() => setShowSelectedPreview(false)}
           />
         </div>,
